@@ -100,6 +100,11 @@ has one task in every wave, so more writers would not shorten it. `BasesGanttVie
 The maintainer asked for implementation by OpenCode agents on a free DeepSeek model, to save frontier
 model tokens. The integration owner reviews each result and runs the gate before merging it.
 
+The free DeepSeek quota ran out during wave 5. The maintainer switched the agents to GPT-6 Luna, also
+through OpenCode. P3-T1, T2, T4 and T5 add modules that nothing uses yet, so they merge to
+`feat/gantt-packages` directly and later agents can build on them. P3-T3a, T3b, T6 and T7 change behavior
+and stay off that branch until package 2 is complete.
+
 ### Do not deploy
 
 - P2-T2 without P2-T6: conflict wording would be wrong.
