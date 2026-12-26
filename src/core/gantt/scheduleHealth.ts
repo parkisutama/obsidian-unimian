@@ -44,14 +44,14 @@ const SIGNAL: Readonly<Record<HealthState, HealthSignal>> = {
 /** Undefined when absent, null when malformed or stored with another precision than the cutoff. */
 type Evidence = Point | null | undefined;
 
-function parse(value?: string): Point | undefined {
+export function schedulePoint(value?: string): Point | undefined {
 	const minute = scheduleMinute(value);
 	return minute === undefined ? undefined : { minute, day: value?.length === 10 };
 }
 
 function read(value: string | undefined, cutoff: Point): Evidence {
 	if (!value) return undefined;
-	const point = parse(value);
+	const point = schedulePoint(value);
 	return point?.day === cutoff.day ? point : null;
 }
 
@@ -63,12 +63,12 @@ function observed(value: string | undefined, cutoff: Point): Evidence {
 const after = (a: Point, b: Point): boolean => a.minute > b.minute;
 
 export function observedFinish(input: ScheduleInput): string | undefined {
-	const cutoff = parse(input.cutoff);
+	const cutoff = schedulePoint(input.cutoff);
 	return cutoff && observed(input.actualEnd, cutoff) ? input.actualEnd : undefined;
 }
 
 export function currentForecast(input: ScheduleInput): string | undefined {
-	const cutoff = parse(input.cutoff);
+	const cutoff = schedulePoint(input.cutoff);
 	const forecast = cutoff && read(input.forecastEnd, cutoff);
 	if (!cutoff || !forecast || after(cutoff, forecast) || observedFinish(input)) return;
 	return input.forecastEnd;
@@ -83,7 +83,7 @@ function pastPlan(cutoff: Point, ...values: (string | undefined)[]): boolean | n
 
 /** Specification §4.2, in table order. A broken date only matters to the rows that need it. */
 function healthState(input: ScheduleInput): HealthState {
-	const cutoff = parse(input.cutoff);
+	const cutoff = schedulePoint(input.cutoff);
 	if (!cutoff) return "unknown";
 	const work = !input.milestone;
 	const start = work ? observed(input.actualStart, cutoff) : undefined;
@@ -127,8 +127,8 @@ function healthState(input: ScheduleInput): HealthState {
 
 export function assessScheduleHealth(input: ScheduleInput): ScheduleHealth {
 	const state = healthState(input);
-	const cutoff = parse(input.cutoff);
-	const finish = parse(input.baselineEnd);
+	const cutoff = schedulePoint(input.cutoff);
+	const finish = schedulePoint(input.baselineEnd);
 	const health: ScheduleHealth = {
 		state,
 		signal: SIGNAL[state],
@@ -138,10 +138,13 @@ export function assessScheduleHealth(input: ScheduleInput): ScheduleHealth {
 	const variances = {
 		startVariance: input.milestone
 			? undefined
-			: difference(observed(input.actualStart, cutoff) ?? undefined, parse(input.baselineStart)),
-		finishVariance: difference(parse(observedFinish(input)), finish),
-		forecastVariance: difference(parse(currentForecast(input)), finish),
-		planDrift: difference(parse(input.plannedEnd), finish),
+			: difference(
+					observed(input.actualStart, cutoff) ?? undefined,
+					schedulePoint(input.baselineStart),
+				),
+		finishVariance: difference(schedulePoint(observedFinish(input)), finish),
+		forecastVariance: difference(schedulePoint(currentForecast(input)), finish),
+		planDrift: difference(schedulePoint(input.plannedEnd), finish),
 	};
 	for (const [key, value] of Object.entries(variances))
 		if (value !== undefined) health[key as keyof typeof variances] = value;
