@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
+import type { SchedulePrompt } from "../../core/gantt/scheduleEvidence";
 import type { HealthState } from "../../core/gantt/scheduleHealth";
 import type { ReportCode, ReportLine } from "../../core/gantt/scheduleTracking";
 
@@ -15,12 +16,38 @@ export type ScheduleLabel =
 	| "actual"
 	| "forecast"
 	| "finishDelta"
-	| "dependsOn";
+	| "dependsOn"
+	| "schedule"
+	| "start"
+	| "finish"
+	| "duration"
+	| "progress"
+	| "locked"
+	| "health"
+	| "vsBaseline"
+	| "startVariance"
+	| "finishVariance"
+	| "forecastVariance"
+	| "statusDate"
+	| "performance"
+	| "dependencies"
+	| "otherProperties"
+	| "blocks"
+	| "removeDependency"
+	| "waiting"
+	| "close"
+	| "openNote"
+	| "localTime";
 
 export interface ScheduleText {
 	locale: "en-GB" | "id-ID";
 	health: Readonly<Record<HealthState, string>>;
 	labels: Readonly<Record<ScheduleLabel, string>>;
+	prompts: Readonly<Record<SchedulePrompt, string>>;
+	conflicts(count: number): string;
+	dependencyConflict(count: number): string;
+	dependencyWaiting(count: number): string;
+	durationHelp(dateOnly: boolean): string;
 	line(line: ReportLine): string;
 	variance(value: number, unit: "day" | "minute", signed?: boolean): string;
 }
@@ -64,6 +91,27 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		forecast: "Forecast",
 		finishDelta: "Finish Δ vs",
 		dependsOn: "Depends on",
+		schedule: "Schedule",
+		start: "Start",
+		finish: "Finish",
+		duration: "Duration",
+		progress: "Progress",
+		locked: "locked",
+		health: "Schedule health",
+		vsBaseline: "vs baseline",
+		startVariance: "start",
+		finishVariance: "finish",
+		forecastVariance: "forecast",
+		statusDate: "Status date",
+		performance: "Performance",
+		dependencies: "Dependencies",
+		otherProperties: "Other properties",
+		blocks: "Blocks",
+		removeDependency: "Remove dependency",
+		waiting: "waiting",
+		close: "Close details",
+		openNote: "Open note",
+		localTime: "Local time",
 	},
 	id: {
 		scheduleTracking: "Pelacakan jadwal",
@@ -74,6 +122,46 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		forecast: "Prakiraan",
 		finishDelta: "Δ selesai vs",
 		dependsOn: "Bergantung pada",
+		schedule: "Jadwal",
+		start: "Mulai",
+		finish: "Selesai",
+		duration: "Durasi",
+		progress: "Progres",
+		locked: "terkunci",
+		health: "Kesehatan jadwal",
+		vsBaseline: "dibanding baseline",
+		startVariance: "mulai",
+		finishVariance: "selesai",
+		forecastVariance: "prakiraan",
+		statusDate: "Tanggal status",
+		performance: "Kinerja",
+		dependencies: "Dependensi",
+		otherProperties: "Properti lainnya",
+		blocks: "Memblokir",
+		removeDependency: "Hapus dependensi",
+		waiting: "menunggu",
+		close: "Tutup detail",
+		openNote: "Buka catatan",
+		localTime: "Waktu lokal",
+	},
+};
+
+const PROMPTS: Record<Language, Readonly<Record<SchedulePrompt, string>>> = {
+	en: {
+		"no-actual-start": "No actual start",
+		"no-actual-finish": "No actual finish",
+		"progress-below-100": "Progress is below 100%",
+		"confirm-finish": "Confirm the actual finish",
+		"no-forecast": "No forecast finish",
+		"stale-forecast": "Forecast is out of date",
+	},
+	id: {
+		"no-actual-start": "Belum ada mulai aktual",
+		"no-actual-finish": "Belum ada selesai aktual",
+		"progress-below-100": "Progres di bawah 100%",
+		"confirm-finish": "Konfirmasi selesai aktual",
+		"no-forecast": "Tidak ada prakiraan selesai",
+		"stale-forecast": "Prakiraan sudah kedaluwarsa",
 	},
 };
 
@@ -270,6 +358,25 @@ export function scheduleText(indonesian: boolean): ScheduleText {
 		locale,
 		health: HEALTH[language],
 		labels: LABELS[language],
+		prompts: PROMPTS[language],
+		conflicts: (count) =>
+			indonesian ? `${count} konflik` : `${count} conflict${count === 1 ? "" : "s"}`,
+		dependencyConflict: (count) =>
+			indonesian
+				? `Mulai sebelum ${count} pendahulu selesai.`
+				: `Starts before ${count} predecessor${count === 1 ? " finishes" : "s finish"}.`,
+		dependencyWaiting: (count) =>
+			indonesian
+				? `Menunggu ${count} pendahulu yang belum selesai.`
+				: `Waiting on ${count} unfinished predecessor${count === 1 ? "" : "s"}.`,
+		durationHelp: (dateOnly) =>
+			indonesian
+				? dateOnly
+					? "Gunakan hari penuh, misalnya 2d."
+					: "Gunakan menit, jam, atau hari, misalnya 90m, 2h, atau 1d."
+				: dateOnly
+					? "Use whole days, for example 2d."
+					: "Use minutes, hours, or days, for example 90m, 2h, or 1d.",
 		line,
 		variance,
 	};

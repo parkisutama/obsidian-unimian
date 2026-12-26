@@ -110,14 +110,15 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-4-2);
+	container-type: inline-size;
 	color: var(--text-normal);
 }
 
-/* The close button sits alone on a row above the title, so it reads as the panel's, not the note's. */
-.unimian-gantt-detail__top {
+.unimian-gantt-detail__header {
 	display: flex;
-	justify-content: flex-end;
-	margin-block: calc(var(--size-4-1) * -1) calc(var(--size-2-2) * -1);
+	align-items: center;
+	gap: var(--size-2-2);
+	min-width: 0;
 }
 
 .unimian-gantt-detail__dependency {
@@ -153,6 +154,90 @@
 	flex: 0 0 auto;
 }
 
+.unimian-gantt-detail__open {
+	flex: 0 0 auto;
+}
+
+.unimian-gantt-detail__summary {
+	display: grid;
+	gap: var(--size-2-2);
+}
+
+.unimian-gantt-detail__health {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: var(--size-2-2);
+}
+
+.unimian-gantt-detail__status-date,
+.unimian-gantt-detail__prompt {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.unimian-gantt-detail__schedule-grid {
+	display: grid;
+	gap: var(--size-2-2);
+	font-variant-numeric: tabular-nums;
+}
+
+.unimian-gantt-detail__schedule-row {
+	display: grid;
+	grid-template-columns: minmax(5rem, 0.7fr) minmax(0, 1fr) minmax(0, 1fr);
+	align-items: center;
+	gap: var(--size-2-2);
+	min-width: 0;
+}
+
+.unimian-gantt-detail__schedule-heading,
+.unimian-gantt-detail__schedule-name {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.unimian-gantt-detail__schedule-row input {
+	min-width: 0;
+	width: 100%;
+}
+
+.unimian-gantt-detail__schedule-start,
+.unimian-gantt-detail__schedule-finish {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.unimian-gantt-detail__lower details,
+.unimian-gantt-detail__properties {
+	padding-top: var(--size-4-2);
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.unimian-gantt-detail__lower summary,
+.unimian-gantt-detail__properties summary {
+	cursor: pointer;
+	font-weight: var(--font-semibold);
+}
+
+.unimian-gantt-detail__lower details > :not(summary) {
+	margin-top: var(--size-2-2);
+}
+
+@container (max-width: 25rem) {
+	.unimian-gantt-detail__schedule-row {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.unimian-gantt-detail__schedule-row > :first-child {
+		grid-column: 1 / -1;
+	}
+
+	/* A date with a time does not fit in half of a narrow panel. */
+	.unimian-gantt-detail__schedule-row:has(input[type="datetime-local"]) {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
 .unimian-gantt-detail__fields {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -167,7 +252,6 @@
 	min-width: 0;
 }
 
-.unimian-gantt-detail__field--wide,
 .unimian-gantt-detail__timezone {
 	grid-column: 1 / -1;
 }

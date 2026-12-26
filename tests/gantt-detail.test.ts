@@ -31,6 +31,7 @@ function mount(taskValue: Task, overrides: Partial<GanttDetailPanelOptions> = {}
 		canEditEnd: true,
 		canEditDependencies: true,
 		canEditProgress: true,
+		openSections: new Set(),
 		dependsOnProperty: "note.depends_on",
 		progressProperty: "note.progress",
 		localTimeZone: "Asia/Jakarta",
@@ -52,14 +53,15 @@ function mount(taskValue: Task, overrides: Partial<GanttDetailPanelOptions> = {}
 		onRemoveDependency: remove,
 		...overrides,
 	};
-	render(
-		renderGanttDetail(
-			{ task: taskValue as never, scale: "week", update, close } as GanttDetailRenderProps,
-			options,
-		),
-		host,
-	);
-	return { host, update, close, open, remove, exactDate };
+	const detailProps = {
+		task: taskValue as never,
+		scale: "week",
+		update,
+		close,
+	} as GanttDetailRenderProps;
+	const rerender = () => render(renderGanttDetail(detailProps, options), host);
+	rerender();
+	return { host, update, close, open, remove, exactDate, options, rerender };
 }
 
 afterEach(() => document.body.replaceChildren());
@@ -166,25 +168,28 @@ describe("Gantt detail panel (GBETA-014)", () => {
 });
 
 describe("Gantt detail panel: minimal layout", () => {
-	it("puts the close button on its own row above the title, so it reads as belonging to the panel", () => {
+	it("keeps the title and close action together in the header", () => {
 		const h = mount(task());
 		const panel = h.host.querySelector(".unimian-gantt-detail")!;
 		const children = Array.from(panel.children);
-		expect(children[0]?.className).toBe("unimian-gantt-detail__top");
+		expect(children[0]?.className).toBe("unimian-gantt-detail__header");
 		expect(children[0]?.querySelector(".unimian-gantt-detail__close")).not.toBeNull();
-		expect(children[1]?.className).toBe("unimian-gantt-detail__title");
-		expect(panel.querySelector(".unimian-gantt-detail__header")).toBeNull();
+		expect(children[0]?.querySelector(".unimian-gantt-detail__title")).not.toBeNull();
 	});
 
-	it("lays labels above their values and gives Start and End the full width", () => {
+	it("places Start and Finish in the schedule grid beside the Duration row", () => {
 		const h = mount(task());
-		const fields = Array.from(h.host.querySelectorAll(".unimian-gantt-detail__field"));
+		const rows = Array.from(
+			h.host.querySelectorAll(
+				".unimian-gantt-detail__schedule-row:not(.unimian-gantt-detail__schedule-heading)",
+			),
+		);
 		expect(
-			fields.map((field) => field.querySelector(".unimian-gantt-detail__label")?.textContent),
-		).toEqual(["Start", "End", "Duration", "Progress"]);
-		expect(
-			fields.map((field) => field.classList.contains("unimian-gantt-detail__field--wide")),
-		).toEqual([true, true, false, false]);
+			rows.map((row) => row.querySelector(".unimian-gantt-detail__schedule-name")?.textContent),
+		).toEqual(["Plan", "Duration"]);
+		expect(h.host.querySelector('[aria-label="Start"]')).not.toBeNull();
+		expect(h.host.querySelector('[aria-label="Finish"]')).not.toBeNull();
+		expect(h.host.querySelector('[aria-label="Duration"]')).not.toBeNull();
 	});
 
 	it("marks the title and every note link so hover preview and the open menu can find them", () => {
@@ -195,9 +200,9 @@ describe("Gantt detail panel: minimal layout", () => {
 				conflicts: 0,
 			}),
 		});
-		const paths = Array.from(h.host.querySelectorAll<HTMLElement>("[data-note-path]")).map(
-			(el) => el.dataset.notePath,
-		);
+		const paths = Array.from(
+			h.host.querySelectorAll<HTMLElement>("[data-note-path]:not(.unimian-gantt-detail__open)"),
+		).map((el) => el.dataset.notePath);
 		expect(paths).toEqual(["Task.md", "Before.md", "After.md"]);
 	});
 
@@ -207,6 +212,263 @@ describe("Gantt detail panel: minimal layout", () => {
 			.querySelector<HTMLElement>(".unimian-gantt-detail__title")!
 			.dispatchEvent(new MouseEvent("click", { ctrlKey: true, bubbles: true }));
 		expect(h.open.mock.calls[0]?.[1]).toMatchObject({ ctrlKey: true });
+	});
+});
+
+describe("Gantt detail inspector layout (P1-T7)", () => {
+	const schedule = {
+		baselineStart: "2026-03-02",
+		baselineEnd: "2026-03-10",
+		plannedStart: "2026-03-02",
+		plannedEnd: "2026-03-10",
+		cutoff: "2026-03-06",
+	};
+
+	it("puts the title, open-note action, and close button in the first header row", () => {
+		const h = mount(task(), { schedule: { input: schedule, comparison: "both" } });
+		const header = h.host.querySelector(".unimian-gantt-detail__header")!;
+		expect(header.children[0]?.classList.contains("unimian-gantt-detail__title")).toBe(true);
+		expect(header.querySelector('[aria-label="Open note"]')?.getAttribute("data-note-path")).toBe(
+			"Task.md",
+		);
+		expect(header.querySelector('[aria-label="Close details"]')).not.toBeNull();
+		header
+			.querySelector<HTMLButtonElement>('[aria-label="Open note"]')
+			?.dispatchEvent(new MouseEvent("click", { ctrlKey: true, bubbles: true }));
+		expect(h.open.mock.calls.at(-1)?.[1]).toMatchObject({ ctrlKey: true });
+	});
+
+	it("summarizes late start evidence and the missing forecast prompt", () => {
+		const h = mount(task(), {
+			schedule: {
+				input: { ...schedule, actualStart: "2026-03-04", progress: 60 },
+				comparison: "baseline",
+			},
+			trackingProperties: { actualStart: "note.actual_start", forecastEnd: "note.forecast" },
+		});
+		const summary = h.host.querySelector(".unimian-gantt-detail__summary")?.textContent;
+		expect(summary).toContain("At risk");
+		expect(summary).toContain("vs baseline");
+		expect(summary).toContain("start +2d");
+		expect(summary).toContain("No forecast finish");
+	});
+
+	it("prefers finish, then forecast, then start variance in the summary", () => {
+		const renderSummary = (input: typeof schedule & Record<string, unknown>) =>
+			mount(task(), { schedule: { input, comparison: "baseline" } }).host.querySelector(
+				".unimian-gantt-detail__summary",
+			)?.textContent;
+		expect(
+			renderSummary({
+				...schedule,
+				cutoff: "2026-03-12",
+				actualStart: "2026-03-04",
+				actualEnd: "2026-03-11",
+				forecastEnd: "2026-03-12",
+			}),
+		).toContain("finish +1d");
+		expect(
+			renderSummary({ ...schedule, actualStart: "2026-03-04", forecastEnd: "2026-03-12" }),
+		).toContain("forecast +2d");
+		expect(renderSummary({ ...schedule, actualStart: "2026-03-04" })).toContain("start +2d");
+	});
+
+	it("shows a fixed Status date only when the view supplies one", () => {
+		const withDate = mount(task(), {
+			schedule: { input: schedule, comparison: "both" },
+			statusDate: "2026-03-06",
+		});
+		expect(withDate.host.querySelector(".unimian-gantt-detail__summary")?.textContent).toContain(
+			"Status date · 2026-03-06",
+		);
+		const withoutDate = mount(task(), { schedule: { input: schedule, comparison: "both" } });
+		expect(
+			withoutDate.host.querySelector(".unimian-gantt-detail__summary")?.textContent,
+		).not.toContain("Status date");
+	});
+
+	it("renders Baseline, Plan, Duration, Actual, and Forecast rows with locked baseline text", () => {
+		const h = mount(task(), {
+			schedule: {
+				input: {
+					...schedule,
+					cutoff: "2026-03-12",
+					actualStart: "2026-03-04",
+					forecastEnd: "2026-03-12",
+				},
+				comparison: "both",
+			},
+			trackingProperties: {
+				baselineStart: "note.baseline_start",
+				baselineEnd: "note.baseline_end",
+				actualStart: "note.actual_start",
+				forecastEnd: "note.forecast",
+			},
+		});
+		const grid = h.host.querySelector(".unimian-gantt-detail__schedule-grid")!;
+		expect(
+			[
+				...grid.querySelectorAll(
+					".unimian-gantt-detail__schedule-row:not(.unimian-gantt-detail__schedule-heading)",
+				),
+			].map((row) => row.querySelector(".unimian-gantt-detail__schedule-name")?.textContent),
+		).toEqual(["Baseline", "Plan", "Duration", "Actual", "Forecast"]);
+		const baseline = grid.querySelector(".unimian-gantt-detail__schedule-row:nth-child(2)")!;
+		expect(baseline.querySelector("input")).toBeNull();
+		expect(baseline.textContent).toContain("locked");
+		expect(grid.textContent).toContain("2026-03-04");
+		expect(grid.textContent).toContain("2026-03-12");
+	});
+
+	it("starts three lower sections closed and remembers a section toggle across renders", () => {
+		const h = mount(task(), {
+			schedule: { input: schedule, comparison: "both" },
+			openSections: new Set(),
+		});
+		const sections = h.host.querySelectorAll<HTMLDetailsElement>(
+			".unimian-gantt-detail__lower details",
+		);
+		expect(sections).toHaveLength(3);
+		expect([...sections].every((section) => !section.open)).toBe(true);
+		sections[0]!.open = true;
+		sections[0]!.dispatchEvent(new Event("toggle"));
+		expect(h.options.openSections.has("performance")).toBe(true);
+		h.rerender();
+		expect(h.host.querySelector<HTMLDetailsElement>("details")?.open).toBe(true);
+	});
+
+	it("puts conflict and waiting counts in the collapsed dependency heading", () => {
+		const h = mount(task(), {
+			dependencyInfo: () => ({ blocks: [], conflicts: 1, incomplete: 2 }),
+			openSections: new Set(),
+		});
+		expect(h.host.querySelector("summary")?.textContent).toContain(
+			"Dependencies · 1 conflict · 2 waiting",
+		);
+	});
+
+	it("omits properties already represented by schedule, progress, or dependencies", () => {
+		const h = mount(task(), {
+			trackingProperties: {
+				baselineStart: "note.baseline_start",
+				baselineEnd: "note.baseline_end",
+				actualStart: "note.actual_start",
+				forecastEnd: "note.forecast",
+			},
+			entry: {
+				dateProperties: { start: "note.start", end: "note.end" },
+				dateTypes: { start: "date", end: "date" },
+				propertyNames: new Map([
+					["note.owner", "Owner"],
+					["note.start", "Start"],
+					["note.end", "End"],
+					["note.progress", "Progress"],
+					["note.depends_on", "Depends on"],
+					["note.actual_start", "Actual start"],
+					["note.baseline_start", "Baseline start"],
+				]),
+				values: new Map(),
+				visibleProperties: [
+					"note.owner",
+					"note.start",
+					"note.end",
+					"note.progress",
+					"note.depends_on",
+					"note.actual_start",
+					"note.baseline_start",
+				],
+			},
+		});
+		expect(
+			[...h.host.querySelectorAll(".unimian-gantt-detail__property-name")].map(
+				(node) => node.textContent,
+			),
+		).toEqual(["Owner"]);
+	});
+
+	it("hides tracking-only wording when tracking is disabled", () => {
+		const h = mount(task(), { openSections: new Set() });
+		expect(h.host.textContent).not.toMatch(/health|baseline|actual|forecast|performance/i);
+	});
+
+	it("shows milestone finish only, omitting duration, start variance, and actual start", () => {
+		const h = mount(task(), {
+			schedule: {
+				input: { ...schedule, milestone: "event", actualStart: "2026-03-04" },
+				comparison: "both",
+			},
+		});
+		expect(h.host.querySelector('[aria-label="Duration"]')).toBeNull();
+		expect(h.host.textContent).not.toContain("Actual start");
+		expect(h.host.textContent).not.toContain("start +");
+		const report = h.host.querySelector(".unimian-schedule-report")?.textContent;
+		expect(report).toContain("Upcoming");
+		expect(report).not.toContain("Duration");
+		expect(h.host.textContent).toContain("2026-03-10");
+		expect(h.host.textContent).not.toContain("2026-03-02");
+	});
+
+	it("uses Indonesian for inspector headings, prompts, and section names", () => {
+		const h = mount(task(), {
+			schedule: {
+				input: { ...schedule, indonesian: true, actualStart: "2026-03-04", progress: 60 },
+				comparison: "both",
+			},
+			trackingProperties: { actualStart: "note.actual_start", forecastEnd: "note.forecast" },
+			openSections: new Set(),
+		});
+		expect(h.host.textContent).toContain("Berisiko");
+		expect(h.host.textContent).toContain("Tidak ada prakiraan selesai");
+		expect(h.host.textContent).toContain("Kinerja");
+		expect(h.host.textContent).toContain("dibanding baseline");
+		expect(h.host.textContent).not.toContain("No forecast finish");
+		expect(h.host.textContent).not.toContain("Performance");
+	});
+
+	it("names no reference without a baseline and keeps Indonesian counts unpluralized", () => {
+		const h = mount(task({ dependencies: [{ targetId: "A.md", type: "SS" }] }), {
+			schedule: {
+				input: { plannedEnd: "2026-03-10", cutoff: "2026-03-06", indonesian: true },
+				comparison: "both",
+			},
+			dependencyInfo: () => ({ blocks: [], conflicts: 2, incomplete: 0 }),
+		});
+		expect(h.host.querySelector(".unimian-gantt-detail__health")?.textContent).toBe(
+			"○Tanpa baseline",
+		);
+		const headings = [...h.host.querySelectorAll("summary")].map((node) => node.textContent);
+		expect(headings).toContain("Dependensi · 2 konflik");
+		expect(h.host.querySelector('[aria-label="Hapus dependensi A.md"]')).not.toBeNull();
+	});
+
+	it("omits every mapped relation property from Other properties", () => {
+		const h = mount(task(), {
+			dependencyProperties: ["note.depends_on", null, "note.depends_on_ff", null],
+			entry: {
+				dateProperties: { start: "note.start", end: "note.end" },
+				dateTypes: { start: "date", end: "date" },
+				propertyNames: new Map(),
+				values: new Map(),
+				visibleProperties: ["note.depends_on_ff", "note.owner"],
+			},
+		});
+		expect(
+			[...h.host.querySelectorAll(".unimian-gantt-detail__property-name")].map(
+				(node) => node.textContent,
+			),
+		).toEqual(["note.owner"]);
+	});
+
+	it("keeps unset progress empty and does not write empty commits while preserving zero", () => {
+		const h = mount(task({ progress: undefined }));
+		const progress = h.host.querySelector<HTMLInputElement>('input[type="number"]')!;
+		expect(progress.value).toBe("");
+		progress.value = "";
+		progress.dispatchEvent(new Event("change", { bubbles: true }));
+		expect(h.update).not.toHaveBeenCalled();
+		progress.value = "0";
+		progress.dispatchEvent(new Event("change", { bubbles: true }));
+		expect(h.update).toHaveBeenCalledWith({ progress: 0 });
 	});
 });
 

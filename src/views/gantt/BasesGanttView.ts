@@ -109,6 +109,7 @@ export class BasesGanttView extends BasesView {
 	private notePaths: ReadonlySet<string> = new Set();
 	private readonly echoGate: EchoGate;
 	private activeScale: GanttOptions["scale"] | null = null;
+	private readonly openSections = new Set<"performance" | "dependencies" | "properties">();
 	/**
 	 * Obsidian's Bases wrapper (the same element as containerEl) never resolves a definite height
 	 * through plain CSS percentages here — its own parent chain ends up auto-sized to content, so
@@ -422,6 +423,12 @@ export class BasesGanttView extends BasesView {
 					Boolean(this.mutations.dependency),
 				dependsOnProperty:
 					options.dependsOn ?? options.dependsOnSS ?? options.dependsOnFF ?? options.dependsOnSF,
+				dependencyProperties: [
+					options.dependsOn,
+					options.dependsOnSS,
+					options.dependsOnFF,
+					options.dependsOnSF,
+				],
 				progressProperty: options.progress,
 				entry: detailEntry(detailProps.task.id),
 				schedule: mapped.schedules.has(detailProps.task.id)
@@ -430,6 +437,18 @@ export class BasesGanttView extends BasesView {
 							comparison: tracking.comparison,
 						}
 					: undefined,
+				openSections: this.openSections,
+				trackingProperties: tracking.enabled
+					? {
+							baselineStart: tracking.baselineStart ?? undefined,
+							baselineEnd: tracking.baselineEnd ?? undefined,
+							actualStart: tracking.actualStart ?? undefined,
+							actualEnd: tracking.actualEnd ?? undefined,
+							forecastEnd: tracking.forecastEnd ?? undefined,
+							milestone: tracking.milestoneProperty ?? undefined,
+						}
+					: undefined,
+				statusDate: tracking.enabled ? (tracking.cutoff ?? undefined) : undefined,
 				localTimeZone: timezone,
 				taskName: (id) => taskNames.get(id) ?? null,
 				dependencyInfo: (id) => {

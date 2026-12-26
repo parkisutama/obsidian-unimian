@@ -516,6 +516,43 @@ it("refreshes actual dates even when Bases reuses groups and file mtime", () => 
 	h.view.onunload();
 });
 
+it("keeps inspector section state for the view and passes only a fixed Status date", () => {
+	const h = mount({
+		ganttShowDetail: true,
+		ganttTracking: true,
+		ganttCutoff: "2026-01-05",
+		ganttBaselineEnd: "note.baseline",
+	});
+	const renderDetail = () => {
+		const detailHost = document.createElement("div");
+		renderPreact(
+			(lastProps(h).renderDetail as (value: unknown) => ComponentChild)({
+				task: (lastProps(h).tasks as unknown[])[0],
+				update: vi.fn(),
+				close: vi.fn(),
+			}),
+			detailHost,
+		);
+		return detailHost;
+	};
+	const first = renderDetail();
+	expect(first.querySelector(".unimian-gantt-detail__summary")?.textContent).toContain(
+		"Status date · 2026-01-05",
+	);
+	const performance = first.querySelector<HTMLDetailsElement>("details")!;
+	performance.open = true;
+	performance.dispatchEvent(new Event("toggle"));
+
+	h.setConfig("ganttCutoff", "");
+	h.view.onDataUpdated();
+	const refreshed = renderDetail();
+	expect(refreshed.querySelector(".unimian-gantt-detail__summary")?.textContent).not.toContain(
+		"Status date",
+	);
+	expect(refreshed.querySelector<HTMLDetailsElement>("details")?.open).toBe(true);
+	h.view.onunload();
+});
+
 it("shows comparisons on hover and keyboard focus without a separate tree", () => {
 	const config = {
 		ganttTracking: true,
