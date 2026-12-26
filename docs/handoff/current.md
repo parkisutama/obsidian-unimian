@@ -1,5 +1,23 @@
 # Current handoff
 
+## 2026-12-26 — Gantt package implementation, paused
+
+Ubuntu, branch `feat/gantt-packages`, code at `f59ef4e`, plus this note. Nothing pushed or deployed.
+Coding by OpenCode agents on a free DeepSeek model stopped when its free usage limit was reached.
+
+- Merged, 10 of 27 tasks: P1-T1 to T6, P2-T1, P2-T4, P2-T5 and P3-T1. Each merge passed type checking,
+  Biome, ESLint, Markdown lint and Vitest in a no-network sandbox. Last run: 895/895 in 70 files.
+- Finished but held until just before P2-T6: P2-T2, uncommitted in worktree `sub-c5a3a96846cb`.
+- Unfinished: P2-T3, uncommitted in worktree `sub-080435202c49`. 32 of its 34 tests fail. Do not merge.
+- Not started: P1-T7, next on the longest chain, and the remaining tasks in the
+  [roadmap](../../tasks/gantt/packages/roadmap.md).
+- P1-T5 fixes the phase drift described below in code only. Keep automatic shifts off in the installed
+  plugin until package 1 is deployed.
+- Not run since P0: production build, artifact checks and conformance. No native Obsidian check of the
+  new captions yet.
+
+Next owner: Ubuntu integrator, after the maintainer chooses how coding continues.
+
 ## 2026-12-26 — Gantt design discussion, decisions recorded
 
 Ubuntu, main at `883ad6b7ba17b5be6d94cae15ca509bcca7f0bf4` plus prior uncommitted work.
