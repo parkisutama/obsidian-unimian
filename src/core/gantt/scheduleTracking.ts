@@ -47,7 +47,7 @@ export function scheduleMinute(value?: string): number | undefined {
 	return Date.parse(value + (value.length === 10 ? "T00:00Z" : "Z")) / 60000;
 }
 
-interface Point {
+export interface Point {
 	minute: number;
 	day: boolean;
 }
@@ -57,7 +57,7 @@ interface Period {
 	end?: Point;
 }
 
-function difference(a?: Point, b?: Point): number | undefined {
+export function difference(a?: Point, b?: Point): number | undefined {
 	if (!a || !b || a.day !== b.day) return;
 	return (a.minute - b.minute) / (a.day ? 1440 : 1);
 }
