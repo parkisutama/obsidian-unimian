@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Parkis Utama
 
 import type { GanttDateRange } from "@jaeungkim/gantt-chart";
+import { assessScheduleHealth, type HealthSignal } from "../../core/gantt/scheduleHealth";
 import {
 	evaluateSchedule,
 	type ScheduleInput,
 	scheduleMinute,
 	withScheduleCutoff,
 } from "../../core/gantt/scheduleTracking";
+import { scheduleText } from "./scheduleText";
 
 interface TrackOptions {
 	showBaseline: boolean;
@@ -15,6 +17,24 @@ interface TrackOptions {
 	showForecast: boolean;
 	showPerformance?: boolean;
 	showProgress?: boolean;
+}
+
+interface TrackLabel {
+	text: string;
+	signal?: HealthSignal;
+	/** Read out when nothing is shown beside the lane. */
+	fallback?: string;
+}
+
+const SHAPES: Readonly<Record<HealthSignal, "●" | "▲" | "■" | "○">> = {
+	green: "●",
+	amber: "▲",
+	red: "■",
+	neutral: "○",
+};
+
+export function healthShape(signal: HealthSignal): "●" | "▲" | "■" | "○" {
+	return SHAPES[signal];
 }
 
 const ranges = new WeakMap<HTMLElement, GanttDateRange>();
@@ -30,30 +50,6 @@ export function scheduleRangeHandler(container: HTMLElement): (range: GanttDateR
 	};
 }
 
-function completionLabel(input: ScheduleInput, finish: number, showPerformance?: boolean): string {
-	const date = new Intl.DateTimeFormat(input.indonesian ? "id-ID" : "en-GB", {
-		day: "numeric",
-		month: "short",
-		timeZone: "UTC",
-	}).format(finish * 60000);
-	const result = evaluateSchedule(input);
-	const variance = result.finishVariance;
-	const label = (input.indonesian ? "Selesai " : "Finished ") + date;
-	if (variance === undefined) return showPerformance ? performanceCaption(result, label) : label;
-	const unit = input.actualEnd?.length === 10 ? (input.indonesian ? " hari" : "d") : " min";
-	const completion = label + " · " + (variance > 0 ? "+" : "") + variance + unit;
-	return showPerformance ? performanceCaption(result, completion) : completion;
-}
-
-function performanceCaption(
-	result: ReturnType<typeof evaluateSchedule>,
-	completion?: string,
-): string {
-	const parts = [completion, result.performance];
-	if (result.observedProgress !== undefined) parts.push(result.observedProgress + "%");
-	return parts.filter(Boolean).join(" · ");
-}
-
 function drawRow(
 	row: HTMLElement,
 	input: ScheduleInput,
@@ -61,20 +57,62 @@ function drawRow(
 	origin: number,
 	scale: number,
 ): void {
-	function add(kind: string, start: number, end: number, label?: string): void {
-		const track = row.ownerDocument.createElement("span");
+	const doc = row.ownerDocument;
+	const text = scheduleText(Boolean(input.indonesian));
+	const health = assessScheduleHealth(input);
+	const { observedProgress } = evaluateSchedule(input);
+
+	/** Unstarted work is captioned only when it needs attention, and never with its progress. */
+	function label(started: boolean, finish?: number): TrackLabel {
+		const parts: string[] = [];
+		const captioned = started
+			? health.state !== "no-baseline"
+			: health.state === "awaiting" || health.state === "at-risk";
+		const signal = options.showPerformance && captioned ? health.signal : undefined;
+		if (signal) parts.push(text.health[health.state]);
+		if (finish !== undefined) {
+			const date = new Intl.DateTimeFormat(text.locale, {
+				day: "numeric",
+				month: "short",
+				timeZone: "UTC",
+			}).format(finish * 60000);
+			parts.push((input.indonesian ? "Selesai " : "Finished ") + date);
+			if (health.finishVariance !== undefined)
+				parts.push(text.variance(health.finishVariance, health.unit));
+		}
+		if (health.state === "in-progress" && health.startVariance && health.startVariance > 0)
+			parts.push(
+				(input.indonesian ? "mulai " : "start ") + text.variance(health.startVariance, health.unit),
+			);
+		if (started && observedProgress !== undefined) parts.push(observedProgress + "%");
+		return { text: parts.join(" · "), signal, fallback: text.health[health.state] };
+	}
+
+	function add(kind: string, start: number, end: number, caption?: TrackLabel): void {
+		const track = doc.createElement("span");
 		const width = (end - start) * scale;
 		track.className = "unimian-schedule-track " + kind;
 		track.style.left = (start - origin) * scale + "px";
 		track.style.width = width + "px";
-		if (label) {
-			const caption = row.ownerDocument.createElement("span");
-			caption.className = "unimian-track-label";
-			caption.textContent = label;
-			track.appendChild(caption);
+		if (caption?.text) {
+			const labelElement = doc.createElement("span");
+			labelElement.className = "unimian-track-label";
+			if (caption.signal) {
+				const shape = doc.createElement("span");
+				shape.className = "unimian-health-shape";
+				shape.dataset.signal = caption.signal;
+				shape.setAttribute("aria-hidden", "true");
+				shape.textContent = healthShape(caption.signal);
+				labelElement.appendChild(shape);
+			}
+			labelElement.appendChild(doc.createTextNode(caption.text));
+			track.appendChild(labelElement);
+			track.classList.add("narrow");
+		}
+		if (caption) {
 			track.tabIndex = 0;
-			track.dataset.scheduleId = row.dataset.scheduleKey;
-			if (width < label.length * 7 + 16) track.classList.add("narrow");
+			track.dataset.scheduleId = row.dataset.scheduleKey ?? "";
+			track.setAttribute("aria-label", caption.text || caption.fallback || "");
 		} else {
 			track.setAttribute("aria-hidden", "true");
 		}
@@ -90,7 +128,6 @@ function drawRow(
 		actualEnd,
 		forecastEnd,
 		cutoff,
-		indonesian,
 	} = input;
 	const baseline = scheduleMinute(baselineStart);
 	const commitment = scheduleMinute(baselineEnd);
@@ -115,42 +152,41 @@ function drawRow(
 	if (actualEnd && (finish === undefined || actualEnd.length !== cutoff?.length)) return;
 	if (finish !== undefined && finish <= asOf) {
 		if (!options.showActual) return;
-		const label = completionLabel(input, finish, options.showPerformance);
-		if (!actualStart) add("actual marker", finish + day, finish + day, label);
-		else if (start !== undefined && start <= finish && actualStart.length === actualEnd?.length) {
-			add("actual", start, finish + day, label);
+		const completion = label(true, finish);
+		if (!actualStart) {
+			const end = finish + day;
+			add("actual marker", end, end, completion);
+		} else if (start !== undefined && start <= finish && actualStart.length === actualEnd?.length) {
+			add("actual", start, finish + day, completion);
 		}
 		return;
 	}
 	if (actualStart && (start === undefined || actualStart.length !== cutoff?.length)) return;
 	const started = start !== undefined && start <= asOf;
 	if (started && options.showActual) {
-		const state = indonesian ? "Berjalan" : "In progress";
-		const result = options.showPerformance ? evaluateSchedule(input) : undefined;
-		const caption = result
-			? performanceCaption(result, result.performance ? undefined : state)
-			: state;
-		add("actual open", start, boundary, caption);
-	} else if (!started && options.showActual && !input.milestone) {
-		const plan = scheduleMinute(plannedStart);
-		const due = scheduleMinute(plannedEnd);
-		const overdue = due !== undefined && plannedEnd?.length === cutoff?.length && due < asOf;
-		const missing = indonesian ? "Aktual belum diisi" : "No actual dates";
-		const late = indonesian
-			? "Tenggat lewat · aktual belum dikonfirmasi"
-			: "Overdue · actual dates unconfirmed";
-		if (plan !== undefined)
-			add(overdue ? "missing overdue" : "missing", plan, plan, overdue ? late : missing);
+		add("actual open", start, boundary, label(true));
+	} else if (!started && options.showActual) {
+		const milestoneLane =
+			!input.milestone || health.state === "awaiting" || health.state === "at-risk";
+		if (milestoneLane) {
+			const due = scheduleMinute(plannedEnd);
+			const anchor = input.milestone
+				? due !== undefined
+					? due + (plannedEnd?.length === 10 ? 1440 : 0)
+					: undefined
+				: scheduleMinute(plannedStart);
+			if (anchor !== undefined) {
+				const overdue = due !== undefined && plannedEnd?.length === cutoff?.length && due < asOf;
+				add(overdue ? "missing overdue" : "missing", anchor, anchor, label(false));
+			}
+		}
 	}
 	if (options.showForecast && forecast !== undefined && forecastEnd?.length === cutoff?.length) {
 		const end = forecast + day;
 		if (forecast < asOf)
-			add(
-				"forecast stale marker",
-				end,
-				end,
-				indonesian ? "Prakiraan kedaluwarsa" : "Stale forecast",
-			);
+			add("forecast stale marker", end, end, {
+				text: text.line({ code: "forecast-stale" }),
+			});
 		else if (!started || end === boundary) add("forecast marker", end, end);
 		else add("forecast", boundary, end);
 	}

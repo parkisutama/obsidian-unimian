@@ -316,8 +316,8 @@
 
 .unimian-schedule-legend .actual::before,
 .unimian-gantt .unimian-schedule-track.actual {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
+	background: var(--color-base-50);
+	color: var(--text-normal);
 }
 
 .unimian-schedule-legend .baseline::before,
@@ -374,7 +374,7 @@
 
 .unimian-gantt .unimian-schedule-track.stale,
 .unimian-gantt .unimian-schedule-track.overdue {
-	color: var(--text-warning);
+	color: var(--text-muted);
 }
 
 .unimian-schedule-track .unimian-track-label {
@@ -388,6 +388,26 @@
 	left: 100%;
 	color: var(--text-normal);
 	background: var(--background-primary);
+}
+
+.unimian-health-shape {
+	margin-inline-end: 4px;
+}
+
+.unimian-health-shape[data-signal="green"] {
+	color: var(--text-success);
+}
+
+.unimian-health-shape[data-signal="amber"] {
+	color: var(--text-warning);
+}
+
+.unimian-health-shape[data-signal="red"] {
+	color: var(--text-error);
+}
+
+.unimian-health-shape[data-signal="neutral"] {
+	color: var(--text-muted);
 }
 
 .unimian-schedule-track:focus-visible {
@@ -429,19 +449,13 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.unimian-schedule-track.missing.narrow .unimian-track-label {
-	left: 0;
-	padding-left: 0;
-	color: inherit;
-}
-
 .unimian-gantt .unimian-schedule-track.stale.marker {
-	background: var(--text-warning);
+	background: var(--text-muted);
 	top: 6px;
 }
 
 .unimian-schedule-track.stale .unimian-track-label {
-	color: var(--text-warning);
+	color: var(--text-muted);
 	top: -4px;
 }
 
@@ -511,8 +525,8 @@
 
 .unimian-gantt .unimian-actual-preview {
 	pointer-events: none;
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
+	background: var(--color-base-50);
+	color: var(--text-normal);
 	outline: 2px solid var(--text-normal);
 	white-space: nowrap;
 	font-size: var(--font-ui-smaller);

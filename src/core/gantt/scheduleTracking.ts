@@ -253,32 +253,6 @@ export function analyzeSchedule(input: ScheduleInput): ScheduleReport {
 	return evaluateSchedule(input).report;
 }
 
-function performanceLabel(
-	baseline: Period,
-	actual: Period,
-	cutoff: Point,
-	forecast: Point | undefined,
-	indonesian = false,
-): string | undefined {
-	const start = difference(actual.start, baseline.start);
-	if (actual.end) {
-		const finish = difference(actual.end, baseline.end);
-		if (finish === undefined) return;
-		if (finish > 0) return indonesian ? "Terlambat" : "Delayed";
-		if (start !== undefined && start > 0) return indonesian ? "Terkejar" : "Recovered";
-		if (finish < 0) return indonesian ? "Lebih cepat" : "Ahead";
-		return indonesian ? "Tepat waktu" : "On schedule";
-	}
-	if (!actual.start) return;
-	const delay = difference(cutoff, baseline.end);
-	if (delay === undefined) return;
-	if (delay > 0) return indonesian ? "Terlambat" : "Delayed";
-	const forecastDelay = difference(forecast, baseline.end);
-	if ((forecastDelay !== undefined && forecastDelay > 0) || (start !== undefined && start > 0))
-		return indonesian ? "Berisiko" : "At risk";
-	return undefined;
-}
-
 type DateLabel =
 	| "Baseline start"
 	| "Baseline end"
@@ -311,7 +285,6 @@ const PERIOD_CODES: Readonly<Record<PeriodLabel, readonly [ReportCode, ReportCod
 export function evaluateSchedule(input: ScheduleInput): {
 	report: ScheduleReport;
 	finishVariance?: number;
-	performance?: string;
 	observedProgress?: number;
 } {
 	const details: ReportLine[] = [];
@@ -400,9 +373,7 @@ export function evaluateSchedule(input: ScheduleInput): {
 		details.push({ code: "plan-equals-baseline" });
 	if (!input.milestone) details.push(variance("plan-drift-start", plan.start, baseline.start));
 	details.push(variance("plan-drift-finish", plan.end, baseline.end));
-	const performance = performanceLabel(baseline, actual, cutoff, forecast, input.indonesian);
 	return {
-		performance,
 		observedProgress,
 		finishVariance: difference(actual.end, baseline.end),
 		report: {
