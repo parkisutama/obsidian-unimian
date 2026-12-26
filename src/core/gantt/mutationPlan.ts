@@ -34,6 +34,8 @@ export interface GanttMutationPlanOptions {
 	dateTypes?: ReadonlyMap<string, { start: GanttPropertyDateType; end: GanttPropertyDateType }>;
 	phaseIds?: ReadonlySet<string>;
 	writePhaseDates?: boolean;
+	/** Milestones whose chart start is temporary; never write their planned dates. */
+	fixedStart?: ReadonlySet<string>;
 }
 
 function dependencyTargets(values: readonly TaskDependency[] | undefined): Set<string> {
@@ -61,7 +63,9 @@ export function buildGanttMutationPlan(
 	for (const change of changes) {
 		if (change.id.startsWith(SYNTHETIC_PHASE_PREFIX)) continue;
 		const values = valuesFor(change.id);
-		const datesWritable = options.writePhaseDates || !options.phaseIds?.has(change.id);
+		const datesWritable =
+			!options.fixedStart?.has(change.id) &&
+			(options.writePhaseDates || !options.phaseIds?.has(change.id));
 		const ownTypes = options.dateTypes?.get(change.id);
 		if (
 			datesWritable &&

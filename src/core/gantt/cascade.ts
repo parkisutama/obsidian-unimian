@@ -28,12 +28,14 @@ function fsPredecessors(task: Task): string[] {
 
 /**
  * Applies the configured FS schedule policy to the chart's optimistic task array. Directly edited
- * tasks are authoritative; only their reachable, non-direct successors may be shifted.
+ * tasks are authoritative; only their reachable, non-direct successors may be shifted. A fixed task
+ * never moves and passes no movement on; the caller has already restored its dates.
  */
 export function applyGanttDependencyPolicy(
 	beforeTasks: readonly Task[],
 	afterTasks: Task[],
 	policy: GanttDependencyPolicy,
+	fixed: ReadonlySet<string> = new Set<string>(),
 ): Task[] {
 	if (policy === "none") return afterTasks;
 	const before = new Map(beforeTasks.map((task) => [task.id, task]));
@@ -43,7 +45,9 @@ export function applyGanttDependencyPolicy(
 			.filter((task) => {
 				const previous = before.get(task.id);
 				return (
-					previous && (previous.startDate !== task.startDate || previous.endDate !== task.endDate)
+					!fixed.has(task.id) &&
+					previous &&
+					(previous.startDate !== task.startDate || previous.endDate !== task.endDate)
 				);
 			})
 			.map((task) => task.id),
@@ -94,6 +98,7 @@ export function applyGanttDependencyPolicy(
 	const processed = new Set(direct);
 
 	const process = (id: string) => {
+		if (fixed.has(id)) return;
 		const task = after.get(id);
 		if (!task) return;
 		const predecessors = fsPredecessors(task).filter((predecessor) => movement.has(predecessor));

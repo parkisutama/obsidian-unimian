@@ -16,7 +16,11 @@ function chartTime(value: string): number {
  * clamp the summary itself to sub-day boundaries even when it is stored as Date. That intermediate
  * range must not be validated or persisted as an independent edit.
  */
-export function rollUpPhaseDates(tasks: Task[], phaseIds: ReadonlySet<string>): Task[] {
+export function rollUpPhaseDates(
+	tasks: Task[],
+	phaseIds: ReadonlySet<string>,
+	fixed: ReadonlySet<string> = new Set<string>(),
+): Task[] {
 	if (phaseIds.size === 0) return tasks;
 	const byId = new Map(tasks.map((task) => [task.id, task]));
 	const children = new Map<string, string[]>();
@@ -37,7 +41,7 @@ export function rollUpPhaseDates(tasks: Task[], phaseIds: ReadonlySet<string>): 
 			.map((childId) => byId.get(childId))
 			.filter((task): task is Task => task !== undefined);
 		const phase = byId.get(id);
-		if (phase && spans.length > 0) {
+		if (phase && spans.length > 0 && !fixed.has(id)) {
 			const startDate = spans.reduce(
 				(earliest, task) =>
 					chartTime(task.startDate) < chartTime(earliest) ? task.startDate : earliest,

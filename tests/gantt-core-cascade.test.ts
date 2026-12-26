@@ -118,4 +118,30 @@ describe("Gantt dependency schedule policy (GBETA-011)", () => {
 		expect(byId(result, "B")).toMatchObject({ startDate: "2026-10-04", endDate: "2026-10-05" });
 		expect(byId(result, "C")).toMatchObject({ startDate: "2026-10-06", endDate: "2026-10-07" });
 	});
+
+	it.each(["overlap", "maintain-gap"] as const)(
+		"keeps a fixed task's dates and passes no movement to its successor under %s",
+		(policy) => {
+			const before = [
+				task("A", "2026-10-01", "2026-10-03"),
+				task("B", "2026-10-04", "2026-10-06", ["A"]),
+				task("C", "2026-10-07", "2026-10-08", ["B"]),
+			];
+			const after = [
+				{ ...before[0]!, startDate: "2026-10-03", endDate: "2026-10-05" },
+				before[1]!,
+				before[2]!,
+			];
+
+			const result = applyGanttDependencyPolicy(before, after, policy, new Set(["B"]));
+			expect(byId(result, "B")).toMatchObject({
+				startDate: "2026-10-04",
+				endDate: "2026-10-06",
+			});
+			expect(byId(result, "C")).toMatchObject({
+				startDate: "2026-10-07",
+				endDate: "2026-10-08",
+			});
+		},
+	);
 });

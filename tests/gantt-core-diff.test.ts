@@ -137,4 +137,20 @@ describe("Gantt diff and mutation plan (GBETA-009)", () => {
 
 		expect(diffGanttTasks(before, after)).toEqual([]);
 	});
+
+	it("never emits planned dates for a fixed-start task while keeping other fields", () => {
+		const before = [task("Tasks/A.md", { progress: 20 })];
+		const after = [
+			task("Tasks/A.md", { startDate: "2026-10-02", endDate: "2026-10-06", progress: 35 }),
+		];
+
+		const plan = buildGanttMutationPlan(diffGanttTasks(before, after), {
+			start: { id: "note.start", type: "date" },
+			end: { id: "note.end", type: "date" },
+			progress: "note.progress",
+			fixedStart: new Set(["Tasks/A.md"]),
+		});
+
+		expect(plan).toEqual([{ path: "Tasks/A.md", values: { "note.progress": 35 } }]);
+	});
 });

@@ -25,6 +25,13 @@ interface BaselineValues {
 	currentDependsOn?: ReadonlyMap<string, unknown>;
 }
 
+export interface GanttScheduleGuards {
+	/** Actual and forecast property ids this view may write. */
+	writable: ReadonlySet<string>;
+	/** Milestones whose chart start is temporary (mapping result `fixedStart`). */
+	fixedStart: ReadonlySet<string>;
+}
+
 export interface GanttWriteBackOptions {
 	mutations: GrantedMutations;
 	properties: GanttMutationPlanOptions;
@@ -160,6 +167,10 @@ export class GanttWriteBack {
 	private dependencyPolicy: GanttDependencyPolicy;
 	private writePhaseDates: boolean;
 	private scale: GanttScale;
+	private scheduleGuards: GanttScheduleGuards = {
+		writable: new Set<string>(),
+		fixedStart: new Set<string>(),
+	};
 	private pendingDependencyChange = false;
 	private readonly pendingExactDateTypes = new Map<
 		string,
@@ -204,6 +215,15 @@ export class GanttWriteBack {
 		this.dependencyPolicy = dependencyPolicy;
 		this.writePhaseDates = writePhaseDates;
 		this.scale = scale;
+	}
+
+	replaceScheduleGuards(guards: GanttScheduleGuards): void {
+		this.scheduleGuards = {
+			writable: new Set(
+				[...guards.writable].filter((propertyId) => propertyId.startsWith("note.")),
+			),
+			fixedStart: new Set(guards.fixedStart),
+		};
 	}
 
 	replaceBaseline(tasks: Task[], values: BaselineValues = {}): void {
@@ -310,6 +330,54 @@ export class GanttWriteBack {
 		return job;
 	}
 
+	/** Writes one stored schedule property outside plan diffing, cascade, or chart rendering. */
+	writeScheduleDate(
+		path: string,
+		propertyId: string,
+		value: string | null,
+	): Promise<MutationResult> {
+		const fixedStart = this.scheduleGuards.fixedStart;
+		const isPlanEnd =
+			value !== null && propertyId === this.properties.end?.id && fixedStart.has(path);
+		const planDates = [this.properties.start?.id, this.properties.end?.id];
+		const writable =
+			propertyId.startsWith("note.") &&
+			this.baselineById().has(path) &&
+			!path.startsWith(SYNTHETIC_PHASE_PREFIX) &&
+			(isPlanEnd ||
+				(!planDates.includes(propertyId) && this.scheduleGuards.writable.has(propertyId)));
+		const validValue =
+			value === null ||
+			(typeof value === "string" &&
+				(writeGanttDate(value, "date", "start") !== null ||
+					writeGanttDate(value, "datetime", "start") !== null));
+		if (!writable || !validValue) {
+			return Promise.resolve(failed("Cannot write this schedule date."));
+		}
+		this.options.gate?.begin();
+		const job = this.queue
+			.then(async (): Promise<MutationResult> => {
+				try {
+					if (value === null) {
+						const properties = this.options.mutations.property;
+						if (!properties) return failed("Property mutation capability is unavailable.");
+						return await properties.setProperty(path, propertyId, null);
+					}
+					const dates = this.options.mutations.date;
+					if (!dates) return failed("Date mutation capability is unavailable.");
+					return await dates.updateRange(path, propertyId, value);
+				} catch (error) {
+					return failed(error instanceof Error ? error.message : String(error));
+				}
+			})
+			.finally(() => this.options.gate?.end());
+		this.queue = job.then(
+			() => undefined,
+			() => undefined,
+		);
+		return job;
+	}
+
 	/**
 	 * Gestures are applied strictly in order, each diffed against the state the previous one left
 	 * behind. A failed gesture voids every gesture queued before its revert, because the chart is
@@ -322,12 +390,19 @@ export class GanttWriteBack {
 		const exactDateTypes = new Map(this.pendingExactDateTypes);
 		this.pendingExactDateTypes.clear();
 		const baselineById = this.baselineById();
+		const fixedStart = this.scheduleGuards.fixedStart;
 		const dateNormalizedTasks = nextTasks.map((task) => {
+			const baseline = baselineById.get(task.id);
+			if (fixedStart.has(task.id)) {
+				if (!baseline) return task;
+				return task.startDate === baseline.startDate && task.endDate === baseline.endDate
+					? task
+					: { ...task, startDate: baseline.startDate, endDate: baseline.endDate };
+			}
 			const types = this.properties.dateTypes?.get(task.id);
 			const exactTypes = exactDateTypes.get(task.id);
 			const startType = exactTypes?.start ?? types?.start ?? this.properties.start?.type;
 			const endType = exactTypes?.end ?? types?.end ?? this.properties.end?.type;
-			const baseline = baselineById.get(task.id);
 			const snapped =
 				startType && !exactDateTypes.has(task.id)
 					? snapTask(task, baseline, { start: startType, end: endType ?? startType }, this.scale)
@@ -353,7 +428,7 @@ export class GanttWriteBack {
 				.map((task) => task.parentId)
 				.filter((id): id is string => id !== null && ids.has(id)),
 		);
-		const rolledUpTasks = rollUpPhaseDates(preservedTasks, phaseIds);
+		const rolledUpTasks = rollUpPhaseDates(preservedTasks, phaseIds, fixedStart);
 		const normalizedTasks = rolledUpTasks.every((task, index) => task === nextTasks[index])
 			? nextTasks
 			: rolledUpTasks;
@@ -377,6 +452,15 @@ export class GanttWriteBack {
 	): Promise<void> {
 		const previous = this.baseline;
 		const previousById = this.baselineById();
+		const fixedStart = this.scheduleGuards.fixedStart;
+		const fixedGestureChanged = sourceTasks.some((task) => {
+			if (!fixedStart.has(task.id)) return false;
+			const baseline = previousById.get(task.id);
+			return (
+				baseline !== undefined &&
+				(task.startDate !== baseline.startDate || task.endDate !== baseline.endDate)
+			);
+		});
 		const dateTypes = new Map(this.properties.dateTypes);
 		for (const [id, override] of dateTypeOverrides) {
 			const current = dateTypes.get(id);
@@ -413,13 +497,34 @@ export class GanttWriteBack {
 			this.options.notice(`Could not save ${reversed.name}: end must not be earlier than start.`);
 			return;
 		}
-		const scheduledTasks = applyGanttDependencyPolicy(previous, nextTasks, this.dependencyPolicy);
+		const cascadeBefore = rollUpPhaseDates(
+			nextTasks.map((task) => {
+				const baseline = previousById.get(task.id);
+				return baseline
+					? { ...task, startDate: baseline.startDate, endDate: baseline.endDate }
+					: task;
+			}),
+			phaseIds,
+			fixedStart,
+		);
+		const scheduledTasks = applyGanttDependencyPolicy(
+			cascadeBefore,
+			nextTasks,
+			this.dependencyPolicy,
+			fixedStart,
+		);
 		const plan = buildGanttMutationPlan(diffGanttTasks(previous, scheduledTasks), {
 			...effectiveProperties,
 			phaseIds,
 			writePhaseDates: this.writePhaseDates,
+			fixedStart,
 		});
 		if (plan.length === 0) {
+			if (fixedGestureChanged) {
+				this.epoch += 1;
+				this.options.revertTasks(previous);
+				return;
+			}
 			this.baseline = scheduledTasks;
 			if (scheduledTasks.some((task, index) => task !== sourceTasks[index]))
 				this.options.renderTasks?.(scheduledTasks);

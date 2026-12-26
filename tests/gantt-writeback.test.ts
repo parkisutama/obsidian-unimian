@@ -942,3 +942,351 @@ it("serializes actual ranges with plan edits and protects the plan and malformed
 	expect(h.gate.end).toHaveBeenCalledTimes(2);
 	expect(h.property.setProperty).not.toHaveBeenCalled();
 });
+
+describe("Gantt guarded schedule writes (P1-T5)", () => {
+	const shiftingPolicies = ["none", "overlap", "maintain-gap"] as const;
+
+	it("writes one schedule property and clears it without touching the plan", async () => {
+		const h = harness();
+		h.writer.replaceScheduleGuards({
+			writable: new Set(["note.actual_end"]),
+			fixedStart: new Set(),
+		});
+		expect(await h.writer.writeScheduleDate("Tasks/A.md", "note.actual_end", "2026-10-02")).toEqual(
+			{
+				ok: true,
+			},
+		);
+		expect(h.date.updateRange.mock.calls).toEqual([
+			["Tasks/A.md", "note.actual_end", "2026-10-02"],
+		]);
+		await h.writer.writeScheduleDate("Tasks/A.md", "note.actual_end", null);
+		expect(h.property.setProperty.mock.calls).toEqual([["Tasks/A.md", "note.actual_end", null]]);
+		expect(h.gate.begin).toHaveBeenCalledTimes(2);
+		expect(h.gate.end).toHaveBeenCalledTimes(2);
+		expect(h.renderTasks).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["Tasks/A.md", "note.end", "2026-10-02"],
+		["Tasks/A.md", "note.baseline_end", "2026-10-02"],
+		["Tasks/A.md", "formula.actual", "2026-10-02"],
+		["Tasks/A.md", "file.mtime", "2026-10-02"],
+		["Missing.md", "note.actual_end", "2026-10-02"],
+		["Tasks/A.md", "note.actual_end", "2026-02-30"],
+	])("refuses %s %s %s", async (path, property, value) => {
+		const h = harness();
+		h.writer.replaceScheduleGuards({
+			writable: new Set(["note.actual_end", "formula.actual", "file.mtime"]),
+			fixedStart: new Set(),
+		});
+		expect((await h.writer.writeScheduleDate(path, property, value)).ok).toBe(false);
+		expect(h.date.updateRange).not.toHaveBeenCalled();
+	});
+
+	it("allows a plan finish only for a milestone without a start, and never clears it", async () => {
+		const h = harness();
+		h.writer.replaceScheduleGuards({ writable: new Set(), fixedStart: new Set(["Tasks/A.md"]) });
+		expect((await h.writer.writeScheduleDate("Tasks/A.md", "note.end", "2026-10-09")).ok).toBe(
+			true,
+		);
+		expect(h.date.updateRange.mock.calls).toEqual([["Tasks/A.md", "note.end", "2026-10-09"]]);
+		expect((await h.writer.writeScheduleDate("Tasks/A.md", "note.end", null)).ok).toBe(false);
+	});
+
+	it("refuses a plan finish whose end property is not a note property", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			start: { id: "note.start", type: "date" },
+			end: { id: "file.mtime", type: "date" },
+		});
+		h.writer.replaceScheduleGuards({ writable: new Set(), fixedStart: new Set(["Tasks/A.md"]) });
+		expect((await h.writer.writeScheduleDate("Tasks/A.md", "file.mtime", "2026-10-09")).ok).toBe(
+			false,
+		);
+		expect(h.date.updateRange).not.toHaveBeenCalled();
+	});
+
+	it("returns a failed result without a notice for rejected or thrown schedule writes and keeps the queue running", async () => {
+		const h = harness();
+		h.writer.replaceScheduleGuards({
+			writable: new Set(["note.actual_end"]),
+			fixedStart: new Set(),
+		});
+		h.date.updateRange.mockResolvedValueOnce({ ok: false, reason: "error", message: "disk full" });
+		const rejected = await h.writer.writeScheduleDate(
+			"Tasks/A.md",
+			"note.actual_end",
+			"2026-10-02",
+		);
+		expect(rejected).toEqual({ ok: false, reason: "error", message: "disk full" });
+		expect(h.notice).not.toHaveBeenCalled();
+
+		let reject!: (error: Error) => void;
+		h.date.updateRange.mockImplementationOnce(
+			() =>
+				new Promise((_resolve, rejectPromise) => {
+					reject = rejectPromise;
+				}),
+		);
+		const thrown = h.writer.writeScheduleDate("Tasks/A.md", "note.actual_end", "2026-10-03");
+		const later = h.writer.writeScheduleDate("Tasks/A.md", "note.actual_end", "2026-10-04");
+		await Promise.resolve();
+		reject(new Error("vault locked"));
+		await expect(thrown).resolves.toEqual({
+			ok: false,
+			reason: "error",
+			message: "vault locked",
+		});
+		await expect(later).resolves.toEqual({ ok: true });
+		expect(h.notice).not.toHaveBeenCalled();
+		expect(h.date.updateRange).toHaveBeenCalledTimes(3);
+	});
+
+	it.each(shiftingPolicies)(
+		"never writes a planned date for a fixed-start successor under %s",
+		async (policy) => {
+			const h = harness({ dependencyPolicy: policy });
+			const a = task("Tasks/A.md", {
+				startDate: "2026-10-01",
+				endDate: "2026-10-03",
+				sequence: "1",
+			});
+			const b = task("Tasks/B.md", {
+				startDate: "2026-10-04",
+				endDate: "2026-10-05",
+				sequence: "2",
+				dependencies: [{ targetId: "Tasks/A.md", type: "FS" }],
+			});
+			h.writer.replaceBaseline([a, b]);
+			h.writer.replaceScheduleGuards({ writable: new Set(), fixedStart: new Set([b.id]) });
+			await h.writer.onTasksChange([{ ...a, startDate: "2026-10-04", endDate: "2026-10-06" }, b]);
+			expect(h.date.updateRange.mock.calls.every(([path]) => path === "Tasks/A.md")).toBe(true);
+			expect(h.date.updateRange).toHaveBeenCalled();
+		},
+	);
+
+	it.each(shiftingPolicies)(
+		"keeps a fixed-start child's dates during a phase drag under %s",
+		async (policy) => {
+			const h = harness({ dependencyPolicy: policy });
+			const a = task("Tasks/A.md", {
+				startDate: "2026-10-01",
+				endDate: "2026-10-04",
+				sequence: "1",
+			});
+			const b = task("Tasks/B.md", {
+				parentId: "Tasks/A.md",
+				startDate: "2026-10-01",
+				endDate: "2026-10-03",
+				sequence: "1.1",
+			});
+			h.writer.replaceBaseline([a, b]);
+			h.writer.replaceScheduleGuards({ writable: new Set(), fixedStart: new Set([b.id]) });
+			await h.writer.onTasksChange([
+				a,
+				{ ...b, startDate: "2026-10-05", endDate: "2026-10-07", progress: 40 },
+			]);
+			expect(h.date.updateRange).not.toHaveBeenCalledWith(
+				"Tasks/B.md",
+				expect.anything(),
+				expect.anything(),
+				expect.anything(),
+				expect.anything(),
+			);
+			expect(h.property.setProperties).toHaveBeenCalledWith("Tasks/B.md", { "note.progress": 40 });
+			expect(h.renderTasks.mock.lastCall?.[0][1]).toMatchObject({
+				startDate: b.startDate,
+				endDate: b.endDate,
+				progress: 40,
+			});
+		},
+	);
+
+	it("reverts the chart when a gesture changes only a fixed-start task's dates", async () => {
+		const h = harness({ dependencyPolicy: "overlap" });
+		const a = task("Tasks/A.md", {
+			startDate: "2026-10-01",
+			endDate: "2026-10-03",
+			sequence: "1",
+		});
+		const b = task("Tasks/B.md", {
+			startDate: "2026-10-04",
+			endDate: "2026-10-05",
+			sequence: "2",
+			dependencies: [{ targetId: "Tasks/A.md", type: "FS" }],
+		});
+		const baseline = [a, b];
+		h.writer.replaceBaseline(baseline);
+		h.writer.replaceScheduleGuards({ writable: new Set(), fixedStart: new Set([b.id]) });
+		await h.writer.onTasksChange([a, { ...b, startDate: "2026-10-06", endDate: "2026-10-07" }]);
+		expect(h.date.updateRange).not.toHaveBeenCalled();
+		expect(h.revertTasks).toHaveBeenCalledWith(baseline);
+	});
+
+	it("writes no dates for a timed milestone without a start on an unrelated edit", async () => {
+		const h = harness();
+		const [a, b] = [
+			h.before[0]!,
+			{ ...h.before[1]!, startDate: "2026-10-02T09:00", endDate: "2026-10-02T09:00" },
+		];
+		h.writer.replaceBaseline([a, b]);
+		h.writer.replaceProperties({
+			start: { id: "note.start", type: "date" },
+			end: { id: "note.end", type: "datetime" },
+			progress: "note.progress",
+			dateTypes: new Map([
+				[a.id, { start: "date", end: "date" }],
+				[b.id, { start: "date", end: "datetime" }],
+			]),
+		});
+		h.writer.replaceScheduleGuards({ writable: new Set(), fixedStart: new Set([b.id]) });
+		await h.writer.onTasksChange([{ ...a, progress: 40 }, b]);
+		expect(h.date.updateRange).not.toHaveBeenCalled();
+		expect(h.property.setProperties).toHaveBeenCalledExactlyOnceWith(a.id, { "note.progress": 40 });
+	});
+
+	it("writes only the child when a fixed milestone phase's child moves", async () => {
+		const h = harness({ writePhaseDates: true });
+		const b = task("Tasks/B.md", {
+			startDate: "2026-10-01",
+			endDate: "2026-10-03",
+			sequence: "1",
+		});
+		const child = task("Tasks/Child.md", {
+			parentId: "Tasks/B.md",
+			startDate: "2026-10-01",
+			endDate: "2026-10-02",
+			sequence: "1.1",
+		});
+		h.writer.replaceBaseline([b, child]);
+		h.writer.replaceScheduleGuards({ writable: new Set(), fixedStart: new Set([b.id]) });
+		await h.writer.onTasksChange([b, { ...child, startDate: "2026-10-05", endDate: "2026-10-06" }]);
+		expect(h.date.updateRange).toHaveBeenCalledOnce();
+		expect(h.date.updateRange).toHaveBeenCalledWith(
+			"Tasks/Child.md",
+			"note.start",
+			"2026-10-05",
+			"note.end",
+			"2026-10-05",
+		);
+		expect(h.writer.tasks.find((item) => item.id === b.id)).toMatchObject({
+			startDate: "2026-10-01",
+			endDate: "2026-10-03",
+		});
+	});
+
+	it("includes a fixed milestone child's finish in its phase range", async () => {
+		const h = harness({ writePhaseDates: true });
+		const p = task("Phase/P.md", {
+			startDate: "2026-10-01",
+			endDate: "2026-10-04",
+			sequence: "1",
+		});
+		const b = task("Tasks/B.md", {
+			parentId: "Phase/P.md",
+			startDate: "2026-10-08",
+			endDate: "2026-10-10",
+			sequence: "1.1",
+		});
+		const c = task("Tasks/C.md", {
+			parentId: "Phase/P.md",
+			startDate: "2026-10-01",
+			endDate: "2026-10-02",
+			sequence: "1.2",
+		});
+		h.writer.replaceBaseline([p, b, c]);
+		h.writer.replaceScheduleGuards({ writable: new Set(), fixedStart: new Set([b.id]) });
+		await h.writer.onTasksChange([p, b, { ...c, startDate: "2026-10-03", endDate: "2026-10-04" }]);
+		expect(h.writer.tasks.find((item) => item.id === p.id)).toMatchObject({
+			startDate: "2026-10-03",
+			endDate: "2026-10-10",
+		});
+		expect(h.writer.tasks.find((item) => item.id === b.id)).toMatchObject({
+			startDate: "2026-10-08",
+			endDate: "2026-10-10",
+		});
+	});
+
+	const phaseDrift = (dependencyPolicy: "none" | "overlap" | "maintain-gap") => {
+		const h = harness({ dependencyPolicy, writePhaseDates: false });
+		const p = task("Phase/P.md", {
+			startDate: "2026-10-01",
+			endDate: "2026-10-20",
+			sequence: "1",
+		});
+		const c = task("Tasks/C.md", {
+			parentId: "Phase/P.md",
+			startDate: "2026-10-01",
+			endDate: "2026-10-03",
+			sequence: "1.1",
+		});
+		const s = task("Tasks/S.md", {
+			startDate: "2026-10-21",
+			endDate: "2026-10-22",
+			sequence: "2",
+			dependencies: [{ targetId: "Phase/P.md", type: "FS" }],
+		});
+		const r = task("Tasks/R.md", {
+			startDate: "2026-10-01",
+			endDate: "2026-10-03",
+			sequence: "3",
+		});
+		h.writer.replaceBaseline([p, c, s, r]);
+		return { h, p, c, s, r };
+	};
+
+	it.each(shiftingPolicies)(
+		"writes no dates for a progress edit with a stale phase under %s",
+		async (policy) => {
+			const { h, p, c, s, r } = phaseDrift(policy);
+			await h.writer.onTasksChange([p, c, s, { ...r, progress: 40 }]);
+			expect(h.date.updateRange).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(shiftingPolicies)(
+		"writes no dates when two root tasks are reordered with a stale phase under %s",
+		async (policy) => {
+			const { h, p, c, s, r } = phaseDrift(policy);
+			await h.writer.onTasksChange([p, c, { ...r, sequence: "2" }, { ...s, sequence: "3" }]);
+			expect(h.date.updateRange).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(shiftingPolicies)(
+		"writes no dates when a child moves into another phase without changing dates under %s",
+		async (policy) => {
+			const { h, p, c, s, r } = phaseDrift(policy);
+			await h.writer.onTasksChange([p, { ...c, parentId: r.id }, s, r]);
+			expect(h.date.updateRange).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(["overlap", "maintain-gap"] as const)(
+		"shifts successors when a child move really changes the phase range under %s",
+		async (policy) => {
+			const { h, p, c, s, r } = phaseDrift(policy);
+			await h.writer.onTasksChange([
+				p,
+				{ ...c, startDate: "2026-10-21", endDate: "2026-10-23" },
+				s,
+				r,
+			]);
+			expect(h.date.updateRange).toHaveBeenCalledWith(
+				"Tasks/C.md",
+				"note.start",
+				"2026-10-21",
+				"note.end",
+				"2026-10-22",
+			);
+			expect(h.date.updateRange).toHaveBeenCalledWith(
+				"Tasks/S.md",
+				"note.start",
+				policy === "overlap" ? "2026-10-23" : "2026-11-10",
+				"note.end",
+				policy === "overlap" ? "2026-10-23" : "2026-11-10",
+			);
+		},
+	);
+});
