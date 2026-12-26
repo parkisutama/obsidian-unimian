@@ -1,0 +1,71 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Parkis Utama */
+
+.unimian-gantt-link-menu {
+	position: absolute;
+	z-index: var(--layer-popover);
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	inline-size: min(22rem, 100%);
+	min-inline-size: 0;
+	box-sizing: border-box;
+	padding: var(--size-4-3);
+	overflow: auto;
+	color: var(--text-normal);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+}
+
+.unimian-gantt-link-menu h2 {
+	margin: 0;
+	font-size: var(--font-ui-medium);
+}
+
+.unimian-gantt-link-menu__choices {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.unimian-gantt-link-menu__choice {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: var(--size-2-2) var(--size-4-2);
+	align-items: start;
+	padding: var(--size-2-2);
+	border-radius: var(--radius-s);
+}
+
+.unimian-gantt-link-menu__choice:has(input:focus-visible),
+.unimian-gantt-link-menu button:focus-visible,
+.unimian-gantt-link-menu input:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
+
+.unimian-gantt-link-menu__description,
+.unimian-gantt-link-menu__property,
+.unimian-gantt-link-menu__reason {
+	grid-column: 2;
+}
+
+.unimian-gantt-link-menu__property,
+.unimian-gantt-link-menu__reason {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
+}
+
+.unimian-gantt-link-menu__actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--size-2-2);
+}
