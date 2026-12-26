@@ -34,6 +34,7 @@ function mount(
 	configOverrides: Record<string, unknown> = {},
 	mutations: GrantedMutations = {},
 	entryValues: Record<string, DateValue | StringValue | null> = {},
+	propertyTypes: Record<string, string> = {},
 ): Harness {
 	const host = document.createElement("div");
 	document.body.appendChild(host);
@@ -88,6 +89,11 @@ function mount(
 		metadataCache: { getFirstLinkpathDest: () => null },
 		vault: { getAbstractFileByPath: () => null },
 		workspace: { openLinkText },
+		metadataTypeManager: {
+			properties: Object.fromEntries(
+				Object.entries(propertyTypes).map(([key, type]) => [key.toLowerCase(), { type }]),
+			),
+		},
 	};
 	const controller = {
 		app,
@@ -457,6 +463,211 @@ describe("Gantt skeleton (GBETA-004)", () => {
 
 		expect(notices).toEqual([]);
 		harness.view.onunload();
+	});
+});
+
+describe("Gantt schedule evidence editing (P1-T8)", () => {
+	// Browsers fire both, and Preact listens to focusout once its compat layer is loaded.
+	const leave = (input: HTMLInputElement) => {
+		input.dispatchEvent(new FocusEvent("blur"));
+		input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+	};
+	const editConfig = {
+		ganttTracking: true,
+		ganttReadOnly: false,
+		ganttEditActual: true,
+		ganttBaselineStart: "note.baseline_start",
+		ganttBaselineEnd: "note.baseline_end",
+		ganttActualStart: "note.actual_start",
+		ganttActualEnd: "note.actual_end",
+		ganttForecastEnd: "note.forecast_end",
+	};
+	const values = {
+		"note.baseline_start": new DateValue("2026-03-02"),
+		"note.baseline_end": new DateValue("2026-03-10"),
+		"note.actual_start": new DateValue("2026-03-04"),
+	};
+	const detail = (harness: Harness) => {
+		const host = document.createElement("div");
+		const props = lastProps(harness);
+		renderPreact(
+			(props.renderDetail as (value: unknown) => ComponentChild)({
+				task: (props.tasks as unknown[])[0],
+				update: vi.fn(),
+				close: vi.fn(),
+			}),
+			host,
+		);
+		return host;
+	};
+
+	it("writes only the actual finish property through the schedule write path", async () => {
+		const updateRange = vi.fn().mockResolvedValue({ ok: true });
+		const setProperty = vi.fn().mockResolvedValue({ ok: true });
+		const setProperties = vi.fn().mockResolvedValue({ ok: true });
+		const h = mount(
+			editConfig,
+			{
+				date: { updateRange },
+				property: { setProperty, setProperties },
+			},
+			values,
+		);
+		const host = detail(h);
+		const finish = host.querySelector<HTMLInputElement>('[aria-label="Actual finish"]')!;
+		expect(finish.disabled).toBe(false);
+		finish.value = "2026-03-05";
+		finish.dispatchEvent(new Event("input", { bubbles: true }));
+		leave(finish);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(updateRange.mock.calls).toEqual([["A.md", "note.actual_end", "2026-03-05"]]);
+		expect(setProperty).not.toHaveBeenCalled();
+		expect(setProperties).not.toHaveBeenCalled();
+		h.view.onunload();
+	});
+
+	it("validates a later save against the earlier successful write before a Bases echo", async () => {
+		const updateRange = vi.fn().mockResolvedValue({ ok: true });
+		const h = mount(editConfig, { date: { updateRange } }, values);
+		const host = detail(h);
+		const finish = host.querySelector<HTMLInputElement>('[aria-label="Actual finish"]')!;
+		expect(finish.disabled).toBe(false);
+		finish.value = "2026-03-05";
+		finish.dispatchEvent(new Event("input", { bubbles: true }));
+		leave(finish);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const start = host.querySelector<HTMLInputElement>('[aria-label="Actual start"]')!;
+		expect(start.disabled).toBe(false);
+		start.value = "2026-03-06";
+		start.dispatchEvent(new Event("input", { bubbles: true }));
+		leave(start);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(updateRange.mock.calls).toEqual([["A.md", "note.actual_end", "2026-03-05"]]);
+		expect(host.querySelector(".unimian-gantt-detail__schedule-error")?.textContent).toBe(
+			"Actual finish must not be before actual start.",
+		);
+		h.view.onunload();
+	});
+
+	it("chains validation behind an unresolved write and does not issue a reversed second write", async () => {
+		let finishWrite!: (result: { ok: true }) => void;
+		const updateRange = vi
+			.fn()
+			.mockImplementationOnce(
+				() =>
+					new Promise<{ ok: true }>((resolve) => {
+						finishWrite = resolve;
+					}),
+			)
+			.mockResolvedValue({ ok: true });
+		const h = mount(editConfig, { date: { updateRange } }, values);
+		const host = detail(h);
+		const finish = host.querySelector<HTMLInputElement>('[aria-label="Actual finish"]')!;
+		finish.value = "2026-03-05";
+		finish.dispatchEvent(new Event("input", { bubbles: true }));
+		leave(finish);
+		await Promise.resolve();
+		const start = host.querySelector<HTMLInputElement>('[aria-label="Actual start"]')!;
+		start.value = "2026-03-06";
+		start.dispatchEvent(new Event("input", { bubbles: true }));
+		leave(start);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(updateRange).toHaveBeenCalledTimes(1);
+		finishWrite({ ok: true });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(updateRange).toHaveBeenCalledTimes(1);
+		expect(host.querySelector(".unimian-gantt-detail__schedule-error")?.textContent).toBe(
+			"Actual finish must not be before actual start.",
+		);
+		h.view.onunload();
+	});
+
+	it("does not advance evidence after a failed write", async () => {
+		const updateRange = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: false, reason: "error", message: "disk full" })
+			.mockResolvedValue({ ok: true });
+		const h = mount(editConfig, { date: { updateRange } }, values);
+		const host = detail(h);
+		const finish = host.querySelector<HTMLInputElement>('[aria-label="Actual finish"]')!;
+		expect(finish.disabled).toBe(false);
+		finish.value = "2026-03-05";
+		finish.dispatchEvent(new Event("input", { bubbles: true }));
+		leave(finish);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(host.querySelector(".unimian-gantt-detail__schedule-error")?.textContent).toBe(
+			"disk full",
+		);
+		expect(finish.value).toBe("");
+		const start = host.querySelector<HTMLInputElement>('[aria-label="Actual start"]')!;
+		start.value = "2026-03-06";
+		start.dispatchEvent(new Event("input", { bubbles: true }));
+		leave(start);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(updateRange).toHaveBeenCalledTimes(2);
+		expect(updateRange).toHaveBeenNthCalledWith(1, "A.md", "note.actual_end", "2026-03-05");
+		expect(updateRange).toHaveBeenNthCalledWith(2, "A.md", "note.actual_start", "2026-03-06");
+		h.view.onunload();
+	});
+
+	it("shows zoned and malformed evidence verbatim and disables those fields", () => {
+		const h = mount(
+			editConfig,
+			{ date: { updateRange: vi.fn() } },
+			{
+				...values,
+				"note.actual_end": new DateValue("2026-03-05T09:00Z"),
+				"note.forecast_end": new StringValue("not-a-date"),
+			},
+		);
+		const host = detail(h);
+		const zoned = host.querySelector<HTMLInputElement>('[aria-label="Actual finish"]')!;
+		const malformed = host.querySelector<HTMLInputElement>('[aria-label="Forecast finish"]')!;
+		expect(zoned.value).toBe("2026-03-05T09:00Z");
+		expect(zoned.disabled).toBe(true);
+		expect(malformed.value).toBe("not-a-date");
+		expect(malformed.disabled).toBe(true);
+		h.view.onunload();
+	});
+
+	it("edits a time stored with zero seconds and explains a shared lock once", () => {
+		const timed = { ...values, "note.actual_start": new DateValue("2026-03-04T09:15:00") };
+		const h = mount(editConfig, { date: { updateRange: vi.fn() } }, timed);
+		const start = detail(h).querySelector<HTMLInputElement>('[aria-label="Actual start"]')!;
+		expect([start.value, start.disabled]).toEqual(["2026-03-04T09:15", false]);
+		h.view.onunload();
+		const locked = mount(
+			{ ...editConfig, ganttEditActual: false },
+			{ date: { updateRange: vi.fn() } },
+			values,
+		);
+		const notes = detail(locked).querySelectorAll(".unimian-gantt-detail__schedule-reason");
+		expect([...notes].map((note) => note.textContent)).toEqual([
+			"Turn on Edit actual and forecast dates to edit this field.",
+		]);
+		locked.view.onunload();
+	});
+
+	it("uses stored precision, then the Obsidian property type, then Date", () => {
+		const h = mount(
+			{ ...editConfig, ganttCutoff: "" },
+			{ date: { updateRange: vi.fn() } },
+			{
+				...values,
+				"note.actual_start": new DateValue("2026-03-04T09:15"),
+				"note.actual_end": null,
+			},
+			{ actual_end: "datetime" },
+		);
+		const host = detail(h);
+		expect(host.querySelector('[aria-label="Actual start"]')?.getAttribute("type")).toBe(
+			"datetime-local",
+		);
+		expect(host.querySelector('[aria-label="Actual finish"]')?.getAttribute("type")).toBe(
+			"datetime-local",
+		);
+		expect(host.querySelector('[aria-label="Forecast finish"]')?.getAttribute("type")).toBe("date");
+		h.view.onunload();
 	});
 });
 

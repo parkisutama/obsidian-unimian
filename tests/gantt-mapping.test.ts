@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import type { EntrySnapshot } from "../src/core/entries/EntrySnapshot";
 import type { NormalizedValue } from "../src/core/entries/NormalizedValue";
 import type { EntrySnapshotGroup } from "../src/platform/bases/entrySnapshotAdapter";
-import { getGanttViewOptions, readGanttOptions } from "../src/views/gantt/options";
+import {
+	editableScheduleFields,
+	getGanttViewOptions,
+	readGanttOptions,
+} from "../src/views/gantt/options";
 import { mapSnapshotsToGanttTasks } from "../src/views/gantt/taskMapping";
 
 const snapshot = (path: string, values: Record<string, NormalizedValue>): EntrySnapshot => ({
@@ -266,6 +270,101 @@ describe("Bases to Gantt task mapping (GBETA-008)", () => {
 });
 
 describe("Schedule tracking options", () => {
+	it("limits actual and forecast editing to independently writable, unambiguous fields", () => {
+		const base = options({
+			ganttTracking: true,
+			ganttReadOnly: false,
+			ganttEditActual: true,
+			ganttActualStart: "note.actual_start",
+			ganttActualEnd: "note.actual_end",
+			ganttForecastEnd: "note.forecast_end",
+		});
+		expect([...editableScheduleFields(base)]).toEqual([
+			["actualStart", "note.actual_start"],
+			["actualEnd", "note.actual_end"],
+			["forecastEnd", "note.forecast_end"],
+		]);
+		expect(
+			editableScheduleFields(
+				options({
+					ganttTracking: true,
+					ganttReadOnly: true,
+					ganttEditActual: true,
+					ganttActualStart: "note.actual_start",
+					ganttActualEnd: "note.actual_end",
+					ganttForecastEnd: "note.forecast_end",
+				}),
+			).size,
+		).toBe(0);
+		for (const overrides of [
+			{ ganttEditActual: false },
+			{ ganttCutoff: "2026-03-06" },
+			{ ganttTracking: false },
+			{ ganttActualStart: "note.start" },
+		]) {
+			expect(
+				editableScheduleFields(
+					options({
+						ganttTracking: true,
+						ganttReadOnly: false,
+						ganttEditActual: true,
+						ganttStart: "note.start",
+						ganttActualStart: "note.actual_start",
+						ganttActualEnd: "note.actual_end",
+						ganttForecastEnd: "note.forecast_end",
+						...overrides,
+					}),
+				).size,
+			).toBe(0);
+		}
+		for (const [field, property] of [
+			["actualStart", "formula.actual_start"],
+			["actualEnd", "file.mtime"],
+		] as const) {
+			const fields = editableScheduleFields(
+				options({
+					ganttTracking: true,
+					ganttReadOnly: false,
+					ganttEditActual: true,
+					[field === "actualStart" ? "ganttActualStart" : "ganttActualEnd"]: property,
+					ganttForecastEnd: "note.forecast_end",
+				}),
+			);
+			expect(fields.has(field)).toBe(false);
+			expect(fields.get("forecastEnd")).toBe("note.forecast_end");
+		}
+		for (const collision of [
+			"ganttBaselineStart",
+			"ganttBaselineEnd",
+			"ganttActualEnd",
+			"ganttForecastEnd",
+			"ganttMilestoneProperty",
+			"ganttLabel",
+			"ganttColorBy",
+			"ganttDependencySS",
+			"ganttDependencyFF",
+			"ganttDependencySF",
+		]) {
+			const fields = editableScheduleFields(
+				options({
+					ganttTracking: true,
+					ganttReadOnly: false,
+					ganttEditActual: true,
+					ganttActualStart: "note.actual_start",
+					ganttActualEnd: "note.actual_end",
+					ganttForecastEnd: "note.forecast_end",
+					[collision]: "note.actual_start",
+				}),
+			);
+			expect(fields.has("actualStart")).toBe(false);
+			expect(fields.has("actualEnd")).toBe(collision !== "ganttActualEnd");
+			expect(fields.has("forecastEnd")).toBe(collision !== "ganttForecastEnd");
+		}
+		expect(JSON.stringify(getGanttViewOptions({} as never))).toContain(
+			'"key":"ganttEditActual","displayName":"Edit actual and forecast dates"',
+		);
+	});
+
 	it("requires explicit progress editing and keeps the chart's native progress", () => {
 		const settings = {
 			ganttTracking: true,

@@ -131,7 +131,8 @@ export function mapSnapshotsToGanttTasks(
 			const raw = (id: string | null) => {
 				const value = id ? entry.values.get(id) : undefined;
 				if (!value || value.kind === "missing") return undefined;
-				return text(value) ?? "Invalid date";
+				// Obsidian may add ":00" seconds; tracking works in minutes, so nothing is lost.
+				return (text(value) ?? "Invalid date").replace(/(T\d\d:\d\d):00(?:\.0+)?$/, "$1");
 			};
 			const progress = options.progress ? entry.values.get(options.progress) : undefined;
 			const category = tracking.milestoneProperty

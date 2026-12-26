@@ -3,6 +3,7 @@
 
 import type { BasesAllOptions, BasesPropertyId, BasesViewConfig, TFile } from "obsidian";
 import * as obsidian from "obsidian";
+import type { ScheduleField } from "../../core/gantt/scheduleEvidence";
 import { ViewConfigReader } from "../../platform/bases/ViewConfigReader";
 
 export const GANTT_SCALES = ["day", "week", "month", "quarter", "year"] as const;
@@ -115,6 +116,48 @@ export interface GanttOptions {
 	targetFolder: string;
 	titleFormat: string;
 	collapsedIds: string[];
+}
+
+export function editableScheduleFields(
+	options: GanttOptions,
+): ReadonlyMap<ScheduleField, BasesPropertyId> {
+	const { tracking } = options;
+	if (
+		options.readOnly ||
+		!tracking.enabled ||
+		!tracking.editActual ||
+		tracking.cutoff ||
+		tracking.conflict
+	)
+		return new Map();
+	const fields = new Map<ScheduleField, BasesPropertyId>();
+	const candidates: Array<[ScheduleField, BasesPropertyId | null]> = [
+		["actualStart", tracking.actualStart],
+		["actualEnd", tracking.actualEnd],
+		["forecastEnd", tracking.forecastEnd],
+	];
+	const reserved = new Set(
+		[
+			options.start,
+			options.end,
+			options.progress,
+			options.label,
+			options.colorBy,
+			options.dependsOn,
+			options.dependsOnSS,
+			options.dependsOnFF,
+			options.dependsOnSF,
+			tracking.baselineStart,
+			tracking.baselineEnd,
+			tracking.milestoneProperty,
+		].filter((id) => id !== null),
+	);
+	for (const [field, id] of candidates) {
+		if (!id || !id.startsWith("note.") || reserved.has(id)) continue;
+		if (candidates.some(([other, otherId]) => other !== field && otherId === id)) continue;
+		fields.set(field, id);
+	}
+	return fields;
 }
 
 export function readGanttOptions(config: BasesViewConfig): GanttOptions {
@@ -254,7 +297,7 @@ export function getGanttViewOptions(config: BasesViewConfig): BasesAllOptions[] 
 				toggle("ganttShowBaseline", "Show baseline", true),
 				toggle("ganttShowActual", "Show actual work", true),
 				toggle("ganttShowForecast", "Show forecast", true),
-				toggle("ganttEditActual", "Edit actual dates", false),
+				toggle("ganttEditActual", "Edit actual and forecast dates", false),
 				toggle("ganttShowLegend", "Show legend", false),
 				toggle("ganttShowPerformance", "Show performance", true),
 			],

@@ -34,6 +34,11 @@ export interface GanttDetailEntry {
 
 export interface GanttDetailPanelOptions {
 	schedule?: ScheduleSelection;
+	scheduleFields?: Readonly<
+		Record<ScheduleField, { type: GanttPropertyDateType; editable: boolean; reason?: string }>
+	>;
+	/** Resolves to a translated error, or null when saved. */
+	onScheduleDate?: (field: ScheduleField, value: string | null) => Promise<string | null>;
 	openSections: Set<"performance" | "dependencies" | "properties">;
 	trackingProperties?: Readonly<
 		Partial<Record<"baselineStart" | "baselineEnd" | ScheduleField | "milestone", string>>
@@ -152,6 +157,7 @@ export function renderGanttDetail(
 	const editableStart = options.canEditStart && !task.readOnly && task.allowMove !== false;
 	const editableEnd = options.canEditEnd && !task.readOnly && task.allowResize !== false;
 	const text = scheduleText(Boolean(options.schedule?.input.indonesian));
+	const scheduleInputs = new Map<ScheduleField, HTMLInputElement>();
 	const updateDate = (boundary: "start" | "end", value: string) => {
 		const type = boundary === "start" ? startType : editableEndType;
 		const next = chartDate(value, type, boundary);
@@ -256,6 +262,8 @@ export function renderGanttDetail(
 					text,
 					statusDate: options.statusDate,
 					trackingProperties: options.trackingProperties,
+					scheduleFields: options.scheduleFields,
+					onFocusField: (field) => scheduleInputs.get(field)?.focus(),
 				})
 			: null,
 		h(
@@ -292,6 +300,13 @@ export function renderGanttDetail(
 			schedule: options.schedule,
 			text,
 			milestone,
+			path: task.id,
+			scheduleFields: options.scheduleFields,
+			onScheduleDate: options.onScheduleDate,
+			onFieldRef: (field, input) => {
+				if (input) scheduleInputs.set(field, input);
+				else scheduleInputs.delete(field);
+			},
 			startControl:
 				options.schedule && milestone && !options.schedule.input.plannedStart ? null : startControl,
 			finishControl,

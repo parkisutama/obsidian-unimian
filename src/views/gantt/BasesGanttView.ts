@@ -17,6 +17,7 @@ import {
 	computeDependencyStatus,
 	dependencyStatusOf,
 } from "../../core/gantt/dependencyStatus";
+import { type ScheduleField, validateScheduleEdit } from "../../core/gantt/scheduleEvidence";
 import { withScheduleCutoff } from "../../core/gantt/scheduleTracking";
 import { resolvePrettyPropertiesColor } from "../../integrations/PrettyPropertiesAdapter";
 import type UnimianPlugin from "../../main";
@@ -41,8 +42,9 @@ import { EchoGate } from "./echoGate";
 import { migrateLegacyOptions } from "./legacyOptions";
 import { installGanttNavigation } from "./navigation";
 import type { GanttOptions } from "./options";
-import { ganttRequestedProperties, readGanttOptions } from "./options";
+import { editableScheduleFields, ganttRequestedProperties, readGanttOptions } from "./options";
 import { mountScheduleHover, scheduleLegend } from "./scheduleReport";
+import { scheduleText } from "./scheduleText";
 import { mountScheduleTracks, scheduleRangeHandler } from "./scheduleTracks";
 import { mapSnapshotsToGanttTasks } from "./taskMapping";
 import { GanttToolbar } from "./toolbar";
@@ -110,6 +112,8 @@ export class BasesGanttView extends BasesView {
 	private readonly echoGate: EchoGate;
 	private activeScale: GanttOptions["scale"] | null = null;
 	private readonly openSections = new Set<"performance" | "dependencies" | "properties">();
+	private readonly scheduleSaveQueues = new Map<string, Promise<void>>();
+	private scheduleEditsActive = true;
 	/**
 	 * Obsidian's Bases wrapper (the same element as containerEl) never resolves a definite height
 	 * through plain CSS percentages here — its own parent chain ends up auto-sized to content, so
@@ -359,6 +363,11 @@ export class BasesGanttView extends BasesView {
 		}
 		const writer = this.writer;
 		const editable = !options.readOnly;
+		const editableFields = editableScheduleFields(options);
+		writer.replaceScheduleGuards({
+			writable: new Set(editableFields.values()),
+			fixedStart: new Set(),
+		});
 		// A formula has no frontmatter field to write, so an edit that needs one is switched off up front
 		// instead of failing after the drag.
 		const writable = (property: string | null): property is string =>
@@ -386,6 +395,95 @@ export class BasesGanttView extends BasesView {
 		const timezone =
 			(this.runtime.win as Window & { Intl?: typeof Intl }).Intl?.DateTimeFormat().resolvedOptions()
 				.timeZone ?? "Local time";
+		const scheduleProperties: Record<ScheduleField, string | null> = {
+			actualStart: tracking.actualStart,
+			actualEnd: tracking.actualEnd,
+			forecastEnd: tracking.forecastEnd,
+		};
+		const scheduleType = (field: ScheduleField, path?: string): GanttPropertyDateType => {
+			const stored = path ? mapped.schedules.get(path)?.[field] : undefined;
+			if (typeof stored === "string" && /^\d{4}-\d{2}-\d{2}T/.test(stored)) return "datetime";
+			if (typeof stored === "string" && /^\d{4}-\d{2}-\d{2}$/.test(stored)) return "date";
+			const property = scheduleProperties[field];
+			const type = property
+				? PropertyTypeService.getObsidianPropertyType(property, this.app)
+				: undefined;
+			return type === "datetime" || type === "date-time" ? "datetime" : "date";
+		};
+		const scheduleTypes = {
+			actualStart: scheduleType("actualStart"),
+			actualEnd: scheduleType("actualEnd"),
+			forecastEnd: scheduleType("forecastEnd"),
+		} satisfies Record<ScheduleField, GanttPropertyDateType>;
+		const scheduleReason = (field: ScheduleField): string | undefined => {
+			if (editableFields.has(field) && this.mutations.date) return undefined;
+			if (options.readOnly) return scheduleText(tracking.indonesian).editReason("read-only");
+			if (!tracking.enabled) return scheduleText(tracking.indonesian).editReason("unmapped");
+			if (tracking.cutoff) return scheduleText(tracking.indonesian).editReason("status-date");
+			if (!tracking.editActual) return scheduleText(tracking.indonesian).editReason("toggle-off");
+			const property = scheduleProperties[field];
+			if (!property || !property.startsWith("note."))
+				return scheduleText(tracking.indonesian).editReason("unmapped");
+			if (!this.mutations.date) return scheduleText(tracking.indonesian).editReason("no-grant");
+			return scheduleText(tracking.indonesian).editReason("conflict");
+		};
+		const scheduleFieldsFor = (path: string) =>
+			Object.fromEntries(
+				(["actualStart", "actualEnd", "forecastEnd"] as const).map((field) => [
+					field,
+					{
+						type: scheduleType(field, path),
+						editable: editableFields.has(field) && Boolean(this.mutations.date),
+						reason: scheduleReason(field),
+					},
+				]),
+			) as Record<
+				ScheduleField,
+				{ type: GanttPropertyDateType; editable: boolean; reason?: string }
+			>;
+		const localNow = (type: GanttPropertyDateType): string => {
+			const now = new Date();
+			const pad = (value: number) => String(value).padStart(2, "0");
+			const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+			return type === "date" ? day : `${day}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+		};
+		const saveScheduleDate = (
+			path: string,
+			field: ScheduleField,
+			value: string | null,
+		): Promise<string | null> => {
+			const previous = this.scheduleSaveQueues.get(path) ?? Promise.resolve();
+			const save = previous.then(async () => {
+				if (!this.scheduleEditsActive) return null;
+				const input = mapped.schedules.get(path);
+				if (!input || !editableFields.has(field))
+					return scheduleText(tracking.indonesian).editReason("conflict");
+				const error = validateScheduleEdit(
+					input,
+					field,
+					value,
+					localNow(scheduleType(field, path)),
+				);
+				if (error) return scheduleText(tracking.indonesian).editError(error);
+				const property = scheduleProperties[field];
+				if (!property) return scheduleText(tracking.indonesian).editReason("unmapped");
+				const result = await writer.writeScheduleDate(path, property, value);
+				if (!result.ok) return result.message;
+				if (this.scheduleEditsActive) {
+					const latest = mapped.schedules.get(path) ?? input;
+					mapped.schedules.set(path, { ...latest, [field]: value ?? undefined });
+				}
+				return null;
+			});
+			this.scheduleSaveQueues.set(
+				path,
+				save.then(
+					() => undefined,
+					() => undefined,
+				),
+			);
+			return save;
+		};
 		const detailEntry = (path: string): GanttDetailEntry | null => {
 			const entry = entriesByPath.get(path);
 			const types = dateTypes.get(path);
@@ -431,6 +529,8 @@ export class BasesGanttView extends BasesView {
 				],
 				progressProperty: options.progress,
 				entry: detailEntry(detailProps.task.id),
+				scheduleFields: tracking.enabled ? scheduleFieldsFor(detailProps.task.id) : undefined,
+				onScheduleDate: (field, value) => saveScheduleDate(detailProps.task.id, field, value),
 				schedule: mapped.schedules.has(detailProps.task.id)
 					? {
 							input: mapped.schedules.get(detailProps.task.id)!,
@@ -579,29 +679,13 @@ export class BasesGanttView extends BasesView {
 		const { actualStart, actualEnd } = tracking;
 		if (
 			dual &&
-			editable &&
-			tracking.editActual &&
-			!tracking.cutoff &&
-			this.mutations.date &&
+			editableFields.has("actualStart") &&
+			editableFields.has("actualEnd") &&
 			actualStart &&
 			actualEnd &&
 			actualStart !== actualEnd &&
-			[actualStart, actualEnd].every(
-				(key) =>
-					key.startsWith("note.") &&
-					![
-						tracking.baselineStart,
-						tracking.baselineEnd,
-						tracking.forecastEnd,
-						tracking.milestoneProperty,
-						options.dependsOnSS,
-						options.dependsOnFF,
-						options.dependsOnSF,
-					].includes(key) &&
-					!["datetime", "date-time"].includes(
-						PropertyTypeService.getObsidianPropertyType(key, this.app) ?? "",
-					),
-			)
+			scheduleTypes.actualStart === "date" &&
+			scheduleTypes.actualEnd === "date"
 		) {
 			const phases = new Set(chartTasks.map((task) => task.parentId));
 			const allowed = new Map(
@@ -833,6 +917,8 @@ export class BasesGanttView extends BasesView {
 	}
 
 	onunload(): void {
+		this.scheduleEditsActive = false;
+		this.scheduleSaveQueues.clear();
 		if (this.refreshTimer !== undefined) this.runtime.win.clearTimeout(this.refreshTimer);
 		this.clearGestures?.();
 		this.clearGestures = undefined;

@@ -470,6 +470,179 @@ describe("Gantt detail inspector layout (P1-T7)", () => {
 		progress.dispatchEvent(new Event("change", { bubbles: true }));
 		expect(h.update).toHaveBeenCalledWith({ progress: 0 });
 	});
+
+	it("commits schedule fields only on blur, once after Enter, and clears with null", async () => {
+		const save = vi.fn().mockResolvedValue(null);
+		const h = mount(task(), {
+			schedule: {
+				input: { ...schedule, actualEnd: "2026-03-04", forecastEnd: "2026-03-04" },
+				comparison: "baseline",
+			},
+			scheduleFields: {
+				actualStart: { type: "date", editable: true },
+				actualEnd: { type: "date", editable: true },
+				forecastEnd: { type: "date", editable: true },
+			},
+			onScheduleDate: save,
+		});
+		const finish = h.host.querySelector<HTMLInputElement>('[aria-label="Actual finish"]')!;
+		finish.value = "2026-03-05";
+		finish.dispatchEvent(new Event("input", { bubbles: true }));
+		expect(save).not.toHaveBeenCalled();
+		finish.dispatchEvent(new FocusEvent("blur"));
+		await Promise.resolve();
+		expect(save).toHaveBeenCalledExactlyOnceWith("actualEnd", "2026-03-05");
+
+		const start = h.host.querySelector<HTMLInputElement>('[aria-label="Actual start"]')!;
+		start.value = "2026-03-03";
+		start.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		start.dispatchEvent(new FocusEvent("blur"));
+		await Promise.resolve();
+		expect(save).toHaveBeenNthCalledWith(2, "actualStart", "2026-03-03");
+		expect(save).toHaveBeenCalledTimes(2);
+
+		const forecast = h.host.querySelector<HTMLInputElement>('[aria-label="Forecast finish"]')!;
+		forecast.value = "";
+		forecast.dispatchEvent(new FocusEvent("blur"));
+		await Promise.resolve();
+		expect(save).toHaveBeenNthCalledWith(3, "forecastEnd", null);
+		expect(save).toHaveBeenCalledTimes(3);
+	});
+
+	it("restores on Escape, ignores invalid or unchanged commits, and shows write failures beside the field", async () => {
+		const save = vi.fn().mockResolvedValue("Could not save");
+		const h = mount(task(), {
+			schedule: { input: { ...schedule, actualEnd: "2026-03-04" }, comparison: "baseline" },
+			scheduleFields: {
+				actualStart: { type: "date", editable: true },
+				actualEnd: { type: "date", editable: true },
+				forecastEnd: { type: "date", editable: true },
+			},
+			onScheduleDate: save,
+		});
+		const finish = h.host.querySelector<HTMLInputElement>('[aria-label="Actual finish"]')!;
+		finish.value = "2026-03-05";
+		finish.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		expect(finish.value).toBe("2026-03-04");
+		expect(h.close).not.toHaveBeenCalled();
+		finish.value = "2026-03-04";
+		finish.dispatchEvent(new FocusEvent("blur"));
+		expect(save).not.toHaveBeenCalled();
+		Object.defineProperty(finish, "validity", {
+			value: { badInput: true },
+			configurable: true,
+		});
+		finish.value = "";
+		finish.dispatchEvent(new FocusEvent("blur"));
+		expect(save).not.toHaveBeenCalled();
+		Object.defineProperty(finish, "validity", {
+			value: { badInput: false },
+			configurable: true,
+		});
+		finish.value = "2026-03-05";
+		finish.dispatchEvent(new Event("input", { bubbles: true }));
+		finish.dispatchEvent(new FocusEvent("blur"));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const error = h.host.querySelector(".unimian-gantt-detail__schedule-error")!;
+		expect(error.textContent).toBe("Could not save");
+		expect(finish.value).toBe("2026-03-04");
+		expect(finish.getAttribute("aria-describedby")).toBe(error.id);
+	});
+
+	it("shows disabled reasons and focuses only editable fields from prompts", () => {
+		const h = mount(task(), {
+			schedule: {
+				input: { ...schedule, actualStart: "2026-03-04", progress: 60 },
+				comparison: "baseline",
+			},
+			trackingProperties: { actualStart: "note.actual_start", forecastEnd: "note.forecast" },
+			scheduleFields: {
+				actualStart: { type: "date", editable: false, reason: "Read only view" },
+				actualEnd: { type: "date", editable: true },
+				forecastEnd: { type: "date", editable: false, reason: "Status date is fixed" },
+			},
+		});
+		const start = h.host.querySelector<HTMLInputElement>('[aria-label="Actual start"]')!;
+		expect(start.disabled).toBe(true);
+		expect(start.title).toBe("Read only view");
+		expect(h.host.querySelector('[aria-label="Forecast finish"]')?.getAttribute("disabled")).toBe(
+			"",
+		);
+		const prompt = h.host.querySelector<HTMLButtonElement>(".unimian-gantt-detail__prompt button");
+		expect(prompt).toBeNull();
+		expect(h.host.querySelector(".unimian-gantt-detail__prompt")?.textContent).toContain(
+			"No forecast finish",
+		);
+	});
+
+	it("keeps text typed while an earlier save is still running", async () => {
+		let settle!: (error: string | null) => void;
+		const save = vi.fn(() => new Promise<string | null>((resolve) => (settle = resolve)));
+		const h = mount(task(), {
+			schedule: { input: { ...schedule, actualEnd: "2026-03-04" }, comparison: "baseline" },
+			scheduleFields: {
+				actualStart: { type: "date", editable: true },
+				actualEnd: { type: "date", editable: true },
+				forecastEnd: { type: "date", editable: true },
+			},
+			onScheduleDate: save,
+		});
+		const finish = h.host.querySelector<HTMLInputElement>('[aria-label="Actual finish"]')!;
+		const type = async (value: string) => {
+			finish.value = value;
+			finish.dispatchEvent(new Event("input", { bubbles: true }));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		};
+		await type("2026-03-05");
+		finish.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		await type("2026-03-06");
+		settle(null);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(finish.value).toBe("2026-03-06");
+	});
+
+	it("focuses an editable field from its prompt", () => {
+		const h = mount(task(), {
+			schedule: {
+				input: { ...schedule, actualStart: "2026-03-04", progress: 60 },
+				comparison: "baseline",
+			},
+			trackingProperties: { actualStart: "note.actual_start", forecastEnd: "note.forecast" },
+			scheduleFields: {
+				actualStart: { type: "date", editable: true },
+				actualEnd: { type: "date", editable: true },
+				forecastEnd: { type: "date", editable: true },
+			},
+		});
+		const focus = vi.spyOn(
+			h.host.querySelector<HTMLInputElement>('[aria-label="Forecast finish"]')!,
+			"focus",
+		);
+		h.host.querySelector<HTMLButtonElement>(".unimian-gantt-detail__prompt")?.click();
+		expect(focus).toHaveBeenCalledOnce();
+	});
+
+	it("shows malformed stored schedule text verbatim and disabled", () => {
+		const h = mount(task(), {
+			schedule: {
+				input: { ...schedule, actualEnd: "2026-03-05T09:00Z", forecastEnd: "not-a-date" },
+				comparison: "baseline",
+			},
+			scheduleFields: {
+				actualStart: { type: "datetime", editable: true },
+				actualEnd: { type: "datetime", editable: true },
+				forecastEnd: { type: "date", editable: true },
+			},
+		});
+		const finish = h.host.querySelector<HTMLInputElement>('[aria-label="Actual finish"]')!;
+		expect(finish.type).toBe("text");
+		expect(finish.value).toBe("2026-03-05T09:00Z");
+		expect(finish.disabled).toBe(true);
+		const forecast = h.host.querySelector<HTMLInputElement>('[aria-label="Forecast finish"]')!;
+		expect(forecast.type).toBe("text");
+		expect(forecast.value).toBe("not-a-date");
+		expect(forecast.disabled).toBe(true);
+	});
 });
 
 describe("Gantt detail panel: derived blocking", () => {

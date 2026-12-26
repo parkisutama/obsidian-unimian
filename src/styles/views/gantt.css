@@ -207,6 +207,42 @@
 	overflow-wrap: anywhere;
 }
 
+.unimian-gantt-detail__schedule-editor {
+	display: grid;
+	min-width: 0;
+	gap: var(--size-2-1);
+}
+
+.unimian-gantt-detail__schedule-reason,
+.unimian-gantt-detail__schedule-error {
+	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
+}
+
+.unimian-gantt-detail__schedule-reason {
+	color: var(--text-muted);
+}
+
+.unimian-gantt-detail__schedule-error {
+	color: var(--text-error);
+}
+
+.unimian-gantt-detail__prompt:is(button) {
+	width: fit-content;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	text-align: start;
+}
+
+.unimian-gantt-detail__prompt:is(button):hover {
+	background: transparent;
+	color: var(--text-normal);
+	text-decoration: underline;
+}
+
 .unimian-gantt-detail__lower details,
 .unimian-gantt-detail__properties {
 	padding-top: var(--size-4-2);

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
-import type { SchedulePrompt } from "../../core/gantt/scheduleEvidence";
+import type {
+	ScheduleEditError,
+	ScheduleField,
+	SchedulePrompt,
+} from "../../core/gantt/scheduleEvidence";
 import type { HealthState } from "../../core/gantt/scheduleHealth";
 import type { ReportCode, ReportLine } from "../../core/gantt/scheduleTracking";
 
@@ -20,6 +24,9 @@ export type ScheduleLabel =
 	| "schedule"
 	| "start"
 	| "finish"
+	| "actualStart"
+	| "actualFinish"
+	| "forecastFinish"
 	| "duration"
 	| "progress"
 	| "locked"
@@ -39,6 +46,14 @@ export type ScheduleLabel =
 	| "openNote"
 	| "localTime";
 
+export type ScheduleEditReason =
+	| "read-only"
+	| "toggle-off"
+	| "status-date"
+	| "unmapped"
+	| "conflict"
+	| "no-grant";
+
 export interface ScheduleText {
 	locale: "en-GB" | "id-ID";
 	health: Readonly<Record<HealthState, string>>;
@@ -50,6 +65,10 @@ export interface ScheduleText {
 	durationHelp(dateOnly: boolean): string;
 	line(line: ReportLine): string;
 	variance(value: number, unit: "day" | "minute", signed?: boolean): string;
+	editError(error: ScheduleEditError): string;
+	scheduleField(field: ScheduleField): string;
+	invalidStoredDate: string;
+	editReason(reason: ScheduleEditReason): string;
 }
 
 const HEALTH: Record<Language, Readonly<Record<HealthState, string>>> = {
@@ -94,6 +113,9 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		schedule: "Schedule",
 		start: "Start",
 		finish: "Finish",
+		actualStart: "Actual start",
+		actualFinish: "Actual finish",
+		forecastFinish: "Forecast finish",
 		duration: "Duration",
 		progress: "Progress",
 		locked: "locked",
@@ -125,6 +147,9 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		schedule: "Jadwal",
 		start: "Mulai",
 		finish: "Selesai",
+		actualStart: "Mulai aktual",
+		actualFinish: "Selesai aktual",
+		forecastFinish: "Prakiraan selesai",
 		duration: "Durasi",
 		progress: "Progres",
 		locked: "terkunci",
@@ -163,6 +188,27 @@ const PROMPTS: Record<Language, Readonly<Record<SchedulePrompt, string>>> = {
 		"no-forecast": "Tidak ada prakiraan selesai",
 		"stale-forecast": "Prakiraan sudah kedaluwarsa",
 	},
+};
+
+const EDIT_REASONS: Record<ScheduleEditReason, TextPair> = {
+	"read-only": ["This view is read-only.", "Tampilan ini hanya-baca."],
+	"toggle-off": [
+		"Turn on Edit actual and forecast dates to edit this field.",
+		"Aktifkan Edit tanggal aktual dan prakiraan untuk mengedit kolom ini.",
+	],
+	"status-date": [
+		"Clear Status date to edit this field.",
+		"Hapus Tanggal status untuk mengedit kolom ini.",
+	],
+	unmapped: [
+		"Map this field to a writable note property.",
+		"Petakan kolom ini ke properti catatan yang dapat ditulis.",
+	],
+	conflict: [
+		"This property is shared with another mapped field.",
+		"Properti ini dipakai bersama kolom lain yang dipetakan.",
+	],
+	"no-grant": ["Date write access is unavailable.", "Akses tulis tanggal tidak tersedia."],
 };
 
 const DATE_LABELS = {
@@ -379,5 +425,27 @@ export function scheduleText(indonesian: boolean): ScheduleText {
 					: "Use minutes, hours, or days, for example 90m, 2h, or 1d.",
 		line,
 		variance,
+		scheduleField: (field) =>
+			field === "actualStart"
+				? LABELS[language].actualStart
+				: field === "actualEnd"
+					? LABELS[language].actualFinish
+					: LABELS[language].forecastFinish,
+		editError: (error) =>
+			pick(
+				error === "invalid"
+					? ["Enter a valid date.", "Masukkan tanggal yang valid."]
+					: error === "future"
+						? ["Actual dates cannot be in the future.", "Tanggal aktual tidak boleh di masa depan."]
+						: [
+								"Actual finish must not be before actual start.",
+								"Selesai aktual tidak boleh sebelum mulai aktual.",
+							],
+			),
+		invalidStoredDate: pick([
+			"This stored value cannot be edited as a floating date.",
+			"Nilai tersimpan ini tidak dapat diedit sebagai tanggal lokal.",
+		]),
+		editReason: (reason) => pick(EDIT_REASONS[reason]),
 	};
 }
