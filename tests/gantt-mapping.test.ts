@@ -359,9 +359,38 @@ describe("Schedule tracking options", () => {
 			config,
 			services,
 		);
-		expect(result.schedules.get("A.md")).toMatchObject({ milestone: true, indonesian: true });
+		expect(result.schedules.get("A.md")).toMatchObject({ milestone: "deadline", indonesian: true });
 		expect(result.schedules.get("B.md")?.milestone).toBeFalsy();
 		expect(options({ ganttTrackingLanguage: "en" }).tracking.indonesian).toBe(false);
+	});
+
+	it("separates deadlines from events and lets the deadline win a tie", () => {
+		const kinds = (values: Record<string, unknown>) => {
+			const result = mapSnapshotsToGanttTasks(
+				[
+					group(
+						["Kontrak", "Persetujuan", "Lain"].map((kind) =>
+							snapshot(`${kind}.md`, { "note.jenis": text(kind) }),
+						),
+					),
+				],
+				options({ ganttTracking: true, ganttMilestoneProperty: "note.jenis", ...values }),
+				services,
+			);
+			return ["Kontrak", "Persetujuan", "Lain"].map(
+				(kind) => result.schedules.get(`${kind}.md`)?.milestone,
+			);
+		};
+		expect(
+			kinds({ ganttMilestoneValue: "Kontrak", ganttMilestoneEventValue: "Persetujuan" }),
+		).toEqual(["deadline", "event", undefined]);
+		expect(kinds({ ganttMilestoneValue: "Kontrak", ganttMilestoneEventValue: "Kontrak" })).toEqual([
+			"deadline",
+			undefined,
+			undefined,
+		]);
+		expect(kinds({ ganttMilestoneValue: "Kontrak" })).toEqual(["deadline", undefined, undefined]);
+		expect(kinds({})).toEqual([undefined, undefined, undefined]);
 	});
 
 	it("preserves missing commitments and unscheduled evidence", () => {

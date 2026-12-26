@@ -58,7 +58,8 @@ it("moves or resizes a completed span and cancels an active drag on disposal", (
 });
 
 it.each([
-	{ milestone: true },
+	{ milestone: "deadline" as const },
+	{ milestone: "event" as const },
 	{ cutoff: "2020-01-10" },
 	{ actualStart: "2020-01-01" },
 	{ plannedStart: "2020-01-01T12:00" },

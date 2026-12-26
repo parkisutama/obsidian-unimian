@@ -8,7 +8,7 @@ import { readGanttDate } from "../../core/gantt/dates";
 import { parseGanttDependencies, wikiLinkText } from "../../core/gantt/dependencies";
 import { buildPhaseTree, type PhaseGroup, type PhaseInput } from "../../core/gantt/phases";
 import { parseGanttProgress } from "../../core/gantt/progress";
-import type { ScheduleInput } from "../../core/gantt/scheduleTracking";
+import type { MilestoneKind, ScheduleInput } from "../../core/gantt/scheduleTracking";
 import { compareSequence } from "../../core/gantt/sequence";
 import type { EntrySnapshotGroup } from "../../platform/bases/entrySnapshotAdapter";
 import type { GanttOptions, GanttScale } from "./options";
@@ -137,8 +137,18 @@ export function mapSnapshotsToGanttTasks(
 			const category = tracking.milestoneProperty
 				? text(entry.values.get(tracking.milestoneProperty))
 				: null;
+			let milestone: MilestoneKind | undefined;
+			if (category !== null) {
+				if (tracking.milestoneValue !== undefined && category === tracking.milestoneValue)
+					milestone = "deadline";
+				else if (
+					tracking.milestoneEventValue !== undefined &&
+					category === tracking.milestoneEventValue
+				)
+					milestone = "event";
+			}
 			schedules.set(entry.path, {
-				milestone: category === tracking.milestoneValue || undefined,
+				milestone,
 				indonesian: tracking.indonesian || undefined,
 				plannedStart: raw(options.start),
 				plannedEnd: raw(options.end),

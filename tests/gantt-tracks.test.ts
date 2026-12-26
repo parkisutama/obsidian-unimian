@@ -110,7 +110,7 @@ it("flags missing actuals on overdue plans except for milestones", () => {
 		"Tenggat lewat · aktual belum dikonfirmasi",
 	);
 	dispose();
-	const milestone = mount(grid, { ...plan, milestone: true });
+	const milestone = mount(grid, { ...plan, milestone: "deadline" as const });
 	expect(milestone.host.querySelector(".missing")).toBeNull();
 	milestone.dispose();
 });

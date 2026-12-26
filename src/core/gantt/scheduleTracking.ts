@@ -3,6 +3,8 @@
 
 import { readGanttDate } from "./dates";
 
+export type MilestoneKind = "deadline" | "event";
+
 export interface ScheduleInput {
 	baselineStart?: string;
 	baselineEnd?: string;
@@ -13,7 +15,7 @@ export interface ScheduleInput {
 	forecastEnd?: string;
 	cutoff?: string;
 	progress?: number;
-	milestone?: boolean;
+	milestone?: MilestoneKind;
 	indonesian?: boolean;
 }
 

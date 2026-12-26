@@ -55,6 +55,7 @@ function readTracking(r: ViewConfigReader) {
 		...fields,
 		indonesian,
 		milestoneValue: r.getOptionalString("ganttMilestoneValue")?.trim() || undefined,
+		milestoneEventValue: r.getOptionalString("ganttMilestoneEventValue")?.trim() || undefined,
 		enabled,
 		conflict,
 		comparison: r.getEnum("ganttComparison", ["both", "baseline", "plan"] as const, fallback),
@@ -218,7 +219,14 @@ export function getGanttViewOptions(config: BasesViewConfig): BasesAllOptions[] 
 				{
 					type: "text",
 					key: "ganttMilestoneValue",
-					displayName: "Milestone value",
+					displayName: "Milestone deadline value",
+					default: "",
+					placeholder: "Exact value",
+				},
+				{
+					type: "text",
+					key: "ganttMilestoneEventValue",
+					displayName: "Milestone event value",
 					default: "",
 					placeholder: "Exact value",
 				},

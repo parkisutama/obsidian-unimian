@@ -107,7 +107,7 @@ it("does not classify reversed actual dates or malformed cutoffs as late work", 
 
 it("measures milestone finish against the approved date only after observation", () => {
 	const input = {
-		milestone: true,
+		milestone: "deadline" as const,
 		baselineEnd: "2026-11-30",
 		actualEnd: "2026-12-26",
 		cutoff: "2026-12-26",

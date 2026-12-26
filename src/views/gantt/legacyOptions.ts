@@ -36,6 +36,7 @@ export const GANTT_OPTION_KEYS = [
 	"ganttForecastEnd",
 	"ganttMilestoneProperty",
 	"ganttMilestoneValue",
+	"ganttMilestoneEventValue",
 	"ganttTrackingLanguage",
 	"ganttComparison",
 	"ganttCutoff",
