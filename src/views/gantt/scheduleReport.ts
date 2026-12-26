@@ -3,11 +3,14 @@
 
 import { h, render } from "preact";
 
+import { assessScheduleHealth } from "../../core/gantt/scheduleHealth";
 import {
 	analyzeSchedule,
 	evaluateSchedule,
+	type ReportLine,
 	type ScheduleInput,
 } from "../../core/gantt/scheduleTracking";
+import { scheduleText } from "./scheduleText";
 
 export interface ScheduleSelection {
 	input: ScheduleInput;
@@ -16,19 +19,20 @@ export interface ScheduleSelection {
 
 export function scheduleReport({ input, comparison }: ScheduleSelection) {
 	const report = analyzeSchedule(input);
-	const group = (label: string, lines: string[]) =>
+	const text = scheduleText(Boolean(input.indonesian));
+	const group = (label: string, lines: ReportLine[]) =>
 		h(
 			"div",
 			null,
 			h("strong", null, label),
-			lines.map((line) => h("div", null, line)),
+			lines.map((line) => h("div", null, text.line(line))),
 		);
 	return h(
 		"section",
-		{ "aria-label": "Schedule tracking", class: "unimian-schedule-report" },
-		group("Schedule tracking", report.details),
-		comparison !== "plan" && group("Baseline", report.baseline),
-		comparison !== "baseline" && group("Current plan", report.plan),
+		{ "aria-label": text.labels.scheduleTracking, class: "unimian-schedule-report" },
+		group(text.labels.scheduleTracking, report.details),
+		comparison !== "plan" && group(text.labels.baseline, report.baseline),
+		comparison !== "baseline" && group(text.labels.currentPlan, report.plan),
 	);
 }
 
@@ -39,6 +43,7 @@ export function mountScheduleHover(
 	comparison: ScheduleSelection["comparison"],
 	names: ReadonlyMap<string, string>,
 	links: ReadonlyMap<string, string>,
+	showPerformance = true,
 ) {
 	const doc = host.ownerDocument;
 	const tip = doc.createElement("div");
@@ -61,47 +66,54 @@ export function mountScheduleHover(
 		const input = id ? schedules.get(id) : undefined;
 		if (!input || !id) return;
 		active = el;
-		const { report, performance, observedProgress } = evaluateSchedule(input);
-		const local = input.indonesian;
+		const { report, observedProgress } = evaluateSchedule(input);
+		const text = scheduleText(Boolean(input.indonesian));
+		const health = assessScheduleHealth(input);
 		const range = (start?: string, end?: string) => [start ?? "—", end ?? "—"].join(" – ");
 		const lines = [
 			names.get(id) ?? id,
-			(local ? "Rencana  " : "Plan  ") + range(input.plannedStart, input.plannedEnd),
+			text.labels.plan + "  " + range(input.plannedStart, input.plannedEnd),
 		];
 		if (input.baselineStart !== input.plannedStart || input.baselineEnd !== input.plannedEnd)
-			lines.push("Baseline  " + range(input.baselineStart, input.baselineEnd));
+			lines.push(text.labels.baseline + "  " + range(input.baselineStart, input.baselineEnd));
 		const observed = (value?: string) =>
 			value && input.cutoff && value <= input.cutoff ? value : undefined;
 		if (!input.milestone)
 			lines.push(
-				(local ? "Aktual  " : "Actual  ") +
-					range(observed(input.actualStart), observed(input.actualEnd)),
+				text.labels.actual + "  " + range(observed(input.actualStart), observed(input.actualEnd)),
 			);
 		if (!observed(input.actualEnd) && input.forecastEnd)
-			lines.push((local ? "Prakiraan  " : "Forecast  ") + input.forecastEnd);
-		const summary = [performance, observedProgress !== undefined ? observedProgress + "%" : null]
+			lines.push(text.labels.forecast + "  " + input.forecastEnd);
+		const summary = [
+			showPerformance ? text.health[health.state] : null,
+			observedProgress !== undefined ? observedProgress + "%" : null,
+		]
 			.filter(Boolean)
 			.join(" · ");
 		if (summary) lines.push(summary);
-		function delta(label: string, rows: string[]) {
-			const finish = rows.find((row) => row.startsWith("Finish variance "));
+		function delta(label: string, rows: ReportLine[]) {
+			const finish = rows.find((row) => row.code === "finish-variance" && row.value !== undefined);
 			if (finish)
 				lines.push(
-					(local ? "Δ selesai vs " : "Finish Δ vs ") +
+					text.labels.finishDelta +
+						" " +
 						label +
 						"  " +
-						finish.slice("Finish variance ".length),
+						text.variance(finish.value!, finish.unit ?? "day"),
 				);
-			else if (!performance && rows[0]) lines.push(label + " · " + rows[0]);
+			else if (!showPerformance) {
+				const first = rows.find((row) => row.code !== "contract-milestone");
+				if (first) lines.push(label + " · " + text.line(first));
+			}
 		}
-		if (comparison !== "plan") delta("baseline", report.baseline);
+		if (comparison !== "plan") delta(text.labels.baseline.toLowerCase(), report.baseline);
 		if (
 			comparison !== "baseline" &&
 			(comparison === "plan" || input.baselineEnd !== input.plannedEnd)
 		)
-			delta(local ? "rencana" : "plan", report.plan);
+			delta(text.labels.plan.toLowerCase(), report.plan);
 		const relation = links.get(id);
-		if (relation) lines.push((local ? "Bergantung pada  " : "Depends on  ") + relation);
+		if (relation) lines.push(text.labels.dependsOn + "  " + relation);
 		tip.textContent = lines.join("\n");
 		host.appendChild(tip);
 		const bounds = host.getBoundingClientRect();

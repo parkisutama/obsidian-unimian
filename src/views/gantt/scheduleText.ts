@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Parkis Utama
+
+import type { HealthState } from "../../core/gantt/scheduleHealth";
+import type { ReportCode, ReportLine } from "../../core/gantt/scheduleTracking";
+
+type TextPair = readonly [en: string, idText: string];
+type Language = "en" | "id";
+
+export type ScheduleLabel =
+	| "scheduleTracking"
+	| "baseline"
+	| "currentPlan"
+	| "plan"
+	| "actual"
+	| "forecast"
+	| "finishDelta"
+	| "dependsOn";
+
+export interface ScheduleText {
+	locale: "en-GB" | "id-ID";
+	health: Readonly<Record<HealthState, string>>;
+	labels: Readonly<Record<ScheduleLabel, string>>;
+	line(line: ReportLine): string;
+	variance(value: number, unit: "day" | "minute", signed?: boolean): string;
+}
+
+const HEALTH: Record<Language, Readonly<Record<HealthState, string>>> = {
+	en: {
+		unknown: "Cannot assess",
+		deadline: "Deadline",
+		"no-baseline": "No baseline",
+		delayed: "Delayed",
+		recovered: "Recovered",
+		ahead: "Ahead",
+		"on-schedule": "On schedule",
+		"at-risk": "At risk",
+		"in-progress": "In progress",
+		awaiting: "Awaiting confirmation",
+		upcoming: "Upcoming",
+	},
+	id: {
+		unknown: "Tidak dapat dinilai",
+		deadline: "Tenggat",
+		"no-baseline": "Tanpa baseline",
+		delayed: "Terlambat",
+		recovered: "Terkejar",
+		ahead: "Lebih cepat",
+		"on-schedule": "Tepat waktu",
+		"at-risk": "Berisiko",
+		"in-progress": "Berjalan",
+		awaiting: "Menunggu konfirmasi",
+		upcoming: "Akan datang",
+	},
+};
+
+const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
+	en: {
+		scheduleTracking: "Schedule tracking",
+		baseline: "Baseline",
+		currentPlan: "Current plan",
+		plan: "Plan",
+		actual: "Actual",
+		forecast: "Forecast",
+		finishDelta: "Finish Δ vs",
+		dependsOn: "Depends on",
+	},
+	id: {
+		scheduleTracking: "Pelacakan jadwal",
+		baseline: "Baseline",
+		currentPlan: "Rencana saat ini",
+		plan: "Rencana",
+		actual: "Aktual",
+		forecast: "Prakiraan",
+		finishDelta: "Δ selesai vs",
+		dependsOn: "Bergantung pada",
+	},
+};
+
+const DATE_LABELS = {
+	"baseline-start": ["Baseline start", "Mulai baseline"],
+	"baseline-start-malformed": ["Baseline start", "Mulai baseline"],
+	"baseline-end": ["Baseline end", "Selesai baseline"],
+	"baseline-end-malformed": ["Baseline end", "Selesai baseline"],
+	"planned-start": ["Planned start", "Mulai rencana"],
+	"planned-start-malformed": ["Planned start", "Mulai rencana"],
+	"planned-end": ["Planned end", "Selesai rencana"],
+	"planned-end-malformed": ["Planned end", "Selesai rencana"],
+	"status-date": ["Status date", "Tanggal status"],
+	"status-date-malformed": ["Status date", "Tanggal status"],
+	"actual-start": ["Actual start", "Mulai aktual"],
+	"actual-start-malformed": ["Actual start", "Mulai aktual"],
+	"actual-end": ["Actual end", "Selesai aktual"],
+	"actual-end-malformed": ["Actual end", "Selesai aktual"],
+	"forecast-end": ["Forecast end", "Prakiraan selesai"],
+	"forecast-end-malformed": ["Forecast end", "Prakiraan selesai"],
+} satisfies Partial<Record<ReportCode, TextPair>>;
+
+const PERIOD_TEXT = {
+	"baseline-duration-mixed": [
+		"Baseline duration — mixed precision",
+		"Durasi baseline — presisi campur",
+	],
+	"plan-duration-mixed": [
+		"Current plan duration — mixed precision",
+		"Durasi rencana saat ini — presisi campur",
+	],
+	"actual-duration-mixed": ["Actual duration — mixed precision", "Durasi aktual — presisi campur"],
+	"baseline-range-reversed": ["Baseline — reversed range", "Baseline — rentang terbalik"],
+	"plan-range-reversed": ["Current plan — reversed range", "Rencana saat ini — rentang terbalik"],
+	"actual-range-reversed": ["Actual — reversed range", "Aktual — rentang terbalik"],
+} satisfies Partial<Record<ReportCode, TextPair>>;
+
+type VarianceKind =
+	| "start-variance"
+	| "finish-variance"
+	| "forecast-variance"
+	| "plan-drift-start"
+	| "plan-drift-finish";
+
+const VARIANCE_KINDS: readonly VarianceKind[] = [
+	"start-variance",
+	"finish-variance",
+	"forecast-variance",
+	"plan-drift-start",
+	"plan-drift-finish",
+];
+
+const VARIANCE_LABELS: Record<VarianceKind, TextPair> = {
+	"start-variance": ["Start variance", "Selisih mulai"],
+	"finish-variance": ["Finish variance", "Selisih selesai"],
+	"forecast-variance": ["Forecast variance", "Selisih prakiraan"],
+	"plan-drift-start": ["Plan drift from baseline start", "Pergeseran rencana dari mulai baseline"],
+	"plan-drift-finish": [
+		"Plan drift from baseline finish",
+		"Pergeseran rencana dari selesai baseline",
+	],
+};
+
+/** Every code without its own rendering below, so a new code without wording fails to compile. */
+type StaticCode = Exclude<
+	ReportCode,
+	| keyof typeof DATE_LABELS
+	| `${VarianceKind}${"" | "-missing-reference" | "-unavailable-endpoint" | "-mixed-precision"}`
+	| "completion"
+	| "duration"
+	| "actual-duration"
+	| "elapsed-duration"
+	| "duration-variance"
+	| "overdue"
+	| "progress"
+>;
+
+const STATIC_TEXT: Readonly<Record<StaticCode, TextPair>> = {
+	...PERIOD_TEXT,
+	"finish-early": ["Early finish", "Selesai lebih awal"],
+	"finish-on-time": ["On-time finish", "Selesai tepat waktu"],
+	"finish-late": ["Late finish", "Selesai terlambat"],
+	"contract-milestone": ["Contract milestone", "Batas kontrak"],
+	"start-unknown": ["Start unknown", "Mulai belum diketahui"],
+	"finish-state-mixed-precision": [
+		"Finish state — mixed precision with status date",
+		"Status selesai — presisi campur dengan tanggal status",
+	],
+	"start-state-mixed-precision": [
+		"Start state — mixed precision with status date",
+		"Status mulai — presisi campur dengan tanggal status",
+	],
+	"deadline-passed": [
+		"Deadline passed · actuals unconfirmed",
+		"Tenggat lewat · aktual belum dikonfirmasi",
+	],
+	"due-today": ["Due today", "Jatuh tempo hari ini"],
+	"due-now": ["Due now", "Jatuh tempo sekarang"],
+	"in-progress": ["In progress", "Sedang berjalan"],
+	upcoming: ["Upcoming", "Akan datang"],
+	"actuals-missing": ["Actuals missing", "Aktual belum diisi"],
+	"due-to-start": ["Due to start", "Jadwal mulai tiba"],
+	"start-missing-reference": [
+		"Start — missing or invalid reference",
+		"Mulai — referensi hilang atau tidak valid",
+	],
+	"finish-missing-reference": [
+		"Finish — missing or invalid reference",
+		"Selesai — referensi hilang atau tidak valid",
+	],
+	"schedule-unavailable": ["Schedule state unavailable", "Status jadwal tidak tersedia"],
+	"missing-status-date": ["Missing status date", "Tanggal status tidak ada"],
+	"forecast-stale": ["Forecast is stale", "Prakiraan kedaluwarsa"],
+	"progress-100-without-finish": [
+		"Progress is 100% without a recorded finish",
+		"Progres 100% tanpa selesai tercatat",
+	],
+	"progress-below-100-with-finish": [
+		"Progress is below 100% with a recorded finish",
+		"Progres di bawah 100% dengan selesai tercatat",
+	],
+	"plan-equals-baseline": ["Plan = baseline", "Rencana = baseline"],
+};
+
+export function scheduleText(indonesian: boolean): ScheduleText {
+	const locale = indonesian ? "id-ID" : "en-GB";
+	const language = indonesian ? "id" : "en";
+	const pick = ([en, idText]: TextPair) => (indonesian ? idText : en);
+	const variance = (value: number, unit: "day" | "minute", signed = true) => {
+		const sign = value < 0 ? "−" : value > 0 && signed ? "+" : "";
+		const magnitude = Math.abs(value);
+		if (unit === "minute") return `${sign}${magnitude} min`;
+		return indonesian ? `${sign}${magnitude} hari` : `${sign}${magnitude}d`;
+	};
+	function line(input: ReportLine): string {
+		const code = input.code;
+		const dateLabel = (DATE_LABELS as Partial<Record<ReportCode, TextPair>>)[code];
+		if (dateLabel) {
+			const suffix = code.endsWith("-malformed")
+				? pick([" — malformed date", " — tanggal tidak valid"])
+				: "";
+			return pick(dateLabel) + " " + (input.raw ?? "") + suffix;
+		}
+		for (const kind of VARIANCE_KINDS) {
+			const label = pick(VARIANCE_LABELS[kind]);
+			if (code === kind) return `${label} ${variance(input.value ?? 0, input.unit ?? "day")}`;
+			if (code === `${kind}-missing-reference`)
+				return (
+					label + pick([" — missing or invalid reference", " — referensi hilang atau tidak valid"])
+				);
+			if (code === `${kind}-unavailable-endpoint`)
+				return label + pick([" — unavailable endpoint", " — titik akhir tidak tersedia"]);
+			if (code === `${kind}-mixed-precision`)
+				return label + pick([" — mixed precision", " — presisi campur"]);
+		}
+		if (code === "completion") {
+			const start = input.start ?? "on-time";
+			const finish = input.finish ?? "on-time";
+			if (start === "on-time" && finish === "on-time") return pick(["On schedule", "Tepat waktu"]);
+			const recovered = input.recovered ? pick([" (recovered)", " (terkejar)"]) : "";
+			if (indonesian) {
+				const starts = { early: "Lebih awal", "on-time": "Tepat waktu", late: "Terlambat" };
+				const finishes = { early: "lebih awal", "on-time": "tepat waktu", late: "terlambat" };
+				return `${starts[start]} mulai, ${finishes[finish]} selesai${recovered}`;
+			}
+			const starts = { early: "Early", "on-time": "On-time", late: "Late" };
+			return `${starts[start]} start, ${finish} finish${recovered}`;
+		}
+		if (code === "duration" || code === "actual-duration" || code === "elapsed-duration") {
+			const label = pick(
+				code === "duration"
+					? ["Duration", "Durasi"]
+					: code === "actual-duration"
+						? ["Actual duration", "Durasi aktual"]
+						: ["Elapsed duration", "Durasi berjalan"],
+			);
+			return `${label} ${variance(input.value ?? 0, input.unit ?? "day", false)}`;
+		}
+		if (code === "duration-variance")
+			return `${pick(["Duration variance", "Selisih durasi"])} ${variance(
+				input.value ?? 0,
+				input.unit ?? "day",
+			)}`;
+		if (code === "overdue")
+			return `${pick(["Overdue by", "Terlambat"])} ${variance(
+				input.value ?? 0,
+				input.unit ?? "day",
+				false,
+			)}`;
+		if (code === "progress") return `${pick(["Progress", "Progres"])} ${input.value ?? 0}%`;
+		return pick(STATIC_TEXT[code as StaticCode]);
+	}
+	return {
+		locale,
+		health: HEALTH[language],
+		labels: LABELS[language],
+		line,
+		variance,
+	};
+}

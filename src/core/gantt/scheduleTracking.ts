@@ -19,10 +19,93 @@ export interface ScheduleInput {
 	indonesian?: boolean;
 }
 
+export type ReportCode =
+	| "baseline-start"
+	| "baseline-start-malformed"
+	| "baseline-end"
+	| "baseline-end-malformed"
+	| "planned-start"
+	| "planned-start-malformed"
+	| "planned-end"
+	| "planned-end-malformed"
+	| "status-date"
+	| "status-date-malformed"
+	| "actual-start"
+	| "actual-start-malformed"
+	| "actual-end"
+	| "actual-end-malformed"
+	| "forecast-end"
+	| "forecast-end-malformed"
+	| "baseline-duration-mixed"
+	| "plan-duration-mixed"
+	| "actual-duration-mixed"
+	| "baseline-range-reversed"
+	| "plan-range-reversed"
+	| "actual-range-reversed"
+	| "start-variance"
+	| "start-variance-missing-reference"
+	| "start-variance-unavailable-endpoint"
+	| "start-variance-mixed-precision"
+	| "finish-variance"
+	| "finish-variance-missing-reference"
+	| "finish-variance-unavailable-endpoint"
+	| "finish-variance-mixed-precision"
+	| "forecast-variance"
+	| "forecast-variance-missing-reference"
+	| "forecast-variance-unavailable-endpoint"
+	| "forecast-variance-mixed-precision"
+	| "plan-drift-start"
+	| "plan-drift-start-missing-reference"
+	| "plan-drift-start-unavailable-endpoint"
+	| "plan-drift-start-mixed-precision"
+	| "plan-drift-finish"
+	| "plan-drift-finish-missing-reference"
+	| "plan-drift-finish-unavailable-endpoint"
+	| "plan-drift-finish-mixed-precision"
+	| "duration"
+	| "actual-duration"
+	| "elapsed-duration"
+	| "duration-variance"
+	| "completion"
+	| "finish-early"
+	| "finish-on-time"
+	| "finish-late"
+	| "contract-milestone"
+	| "start-unknown"
+	| "finish-state-mixed-precision"
+	| "start-state-mixed-precision"
+	| "overdue"
+	| "deadline-passed"
+	| "due-today"
+	| "due-now"
+	| "in-progress"
+	| "upcoming"
+	| "actuals-missing"
+	| "due-to-start"
+	| "start-missing-reference"
+	| "finish-missing-reference"
+	| "schedule-unavailable"
+	| "missing-status-date"
+	| "forecast-stale"
+	| "progress"
+	| "progress-100-without-finish"
+	| "progress-below-100-with-finish"
+	| "plan-equals-baseline";
+
+export interface ReportLine {
+	code: ReportCode;
+	value?: number;
+	unit?: "day" | "minute";
+	raw?: string;
+	start?: "early" | "on-time" | "late";
+	finish?: "early" | "on-time" | "late";
+	recovered?: boolean;
+}
+
 export interface ScheduleReport {
-	baseline: string[];
-	plan: string[];
-	details: string[];
+	baseline: ReportLine[];
+	plan: ReportLine[];
+	details: ReportLine[];
 }
 
 export function withScheduleCutoff(input: ScheduleInput, now: Date): ScheduleInput {
@@ -62,27 +145,40 @@ export function difference(a?: Point, b?: Point): number | undefined {
 	return (a.minute - b.minute) / (a.day ? 1440 : 1);
 }
 
+function unit(point: Point): "day" | "minute" {
+	return point.day ? "day" : "minute";
+}
+
 function duration({ start, end }: Period): number | undefined {
 	const delta = difference(end, start);
 	return delta === undefined ? undefined : delta + (start?.day ? 1 : 0);
 }
 
-function amount(value: number, point: Point, signed = true): string {
-	const sign = value < 0 ? "−" : value > 0 && signed ? "+" : "";
-	return sign + Math.abs(value) + (point.day ? "d" : " min");
-}
+type VarianceKind =
+	| "start-variance"
+	| "finish-variance"
+	| "forecast-variance"
+	| "plan-drift-start"
+	| "plan-drift-finish";
 
-function variance(label: string, value?: Point, reference?: Point): string {
+function variance(kind: VarianceKind, value?: Point, reference?: Point): ReportLine {
+	if (!reference) return { code: `${kind}-missing-reference` };
+	if (!value) return { code: `${kind}-unavailable-endpoint` };
 	const delta = difference(value, reference);
-	if (!reference) return label + " — missing or invalid reference";
-	if (!value) return label + " — unavailable endpoint";
-	if (delta === undefined) return label + " — mixed precision";
-	return label + " " + amount(delta, reference);
+	if (delta === undefined) return { code: `${kind}-mixed-precision` };
+	return { code: kind, value: delta, unit: unit(reference) };
 }
 
-function timing(delta: number): string {
+function timing(delta: number): "early" | "on-time" | "late" {
 	if (delta === 0) return "on-time";
 	return delta > 0 ? "late" : "early";
+}
+
+function finishLine(finish: number): ReportLine {
+	const value = timing(finish);
+	return {
+		code: value === "early" ? "finish-early" : value === "late" ? "finish-late" : "finish-on-time",
+	};
 }
 
 function compare(
@@ -91,67 +187,61 @@ function compare(
 	input: ScheduleInput,
 	cutoff: Point,
 	forecast?: Point,
-): string[] {
-	const lines: string[] = [];
+): ReportLine[] {
+	const lines: ReportLine[] = [];
 	const start = difference(actual.start, reference.start);
 	const finish = difference(actual.end, reference.end);
-	if (input.milestone && !actual.end)
-		return [input.indonesian ? "Batas kontrak" : "Contract milestone"];
+	if (input.milestone === "deadline" && !actual.end) return [{ code: "contract-milestone" }];
 	if (input.milestone && actual.end) {
-		lines.push(variance("Finish variance", actual.end, reference.end));
-		if (finish !== undefined)
-			lines.push(finish === 0 ? "On-time finish" : finish > 0 ? "Late finish" : "Early finish");
+		lines.push(variance("finish-variance", actual.end, reference.end));
+		if (finish !== undefined) lines.push(finishLine(finish));
 		return lines;
 	}
 	const length = input.milestone ? undefined : duration(reference);
 	if (length !== undefined && reference.start)
-		lines.push("Duration " + amount(length, reference.start, false));
-	if (actual.start) lines.push(variance("Start variance", actual.start, reference.start));
-	else if (actual.end) lines.push("Start unknown");
+		lines.push({ code: "duration", value: length, unit: unit(reference.start) });
+	if (actual.start) lines.push(variance("start-variance", actual.start, reference.start));
+	else if (actual.end) lines.push({ code: "start-unknown" });
 	if (actual.end) {
-		lines.push(variance("Finish variance", actual.end, reference.end));
+		lines.push(variance("finish-variance", actual.end, reference.end));
 		if (start !== undefined && finish !== undefined && actual.start && length !== undefined) {
 			const elapsed = duration(actual);
 			if (elapsed !== undefined)
-				lines.push("Duration variance " + amount(elapsed - length, actual.start));
-			const recovery = start > 0 && finish <= 0 ? " (recovered)" : "";
-			lines.unshift(
-				start === 0 && finish === 0
-					? "On schedule"
-					: (start < 0 ? "Early" : start === 0 ? "On-time" : "Late") +
-							" start, " +
-							timing(finish) +
-							" finish" +
-							recovery,
-			);
-		} else if (finish !== undefined) lines.push(timing(finish) + " finish");
+				lines.push({
+					code: "duration-variance",
+					value: elapsed - length,
+					unit: unit(actual.start),
+				});
+			const recovered = start > 0 && finish <= 0;
+			lines.unshift({
+				code: "completion",
+				start: timing(start),
+				finish: timing(finish),
+				...(recovered ? { recovered: true } : {}),
+			});
+		} else if (finish !== undefined) lines.push(finishLine(finish));
 		return lines;
 	}
 
 	if (cutoff && reference.end && cutoff.day !== reference.end.day)
-		lines.push("Finish state — mixed precision with status date");
+		lines.push({ code: "finish-state-mixed-precision" });
 	if (!actual.start && cutoff && reference.start && cutoff.day !== reference.start.day)
-		lines.push("Start state — mixed precision with status date");
+		lines.push({ code: "start-state-mixed-precision" });
 	const delay = difference(cutoff, reference.end);
 	const wait = difference(cutoff, reference.start);
 	if (delay !== undefined && delay > 0) {
-		if (actual.start) lines.unshift("Overdue by " + amount(delay, cutoff, false));
-		else
-			lines.unshift(
-				input.indonesian
-					? "Tenggat lewat · aktual belum dikonfirmasi"
-					: "Deadline passed · actuals unconfirmed",
-			);
-	} else if (delay === 0) lines.unshift(cutoff?.day ? "Due today" : "Due now");
-	else if (actual.start) lines.unshift("In progress");
-	else if (input.milestone && delay !== undefined) lines.unshift("Upcoming");
+		if (actual.start) lines.unshift({ code: "overdue", value: delay, unit: unit(cutoff) });
+		else lines.unshift({ code: "deadline-passed" });
+	} else if (delay === 0) lines.unshift({ code: cutoff.day ? "due-today" : "due-now" });
+	else if (actual.start) lines.unshift({ code: "in-progress" });
+	else if (input.milestone && delay !== undefined) lines.unshift({ code: "upcoming" });
 	else if (wait !== undefined) {
-		if (wait > 0) lines.unshift(input.indonesian ? "Aktual belum diisi" : "Actuals missing");
-		else lines.unshift(wait === 0 ? "Due to start" : "Upcoming");
+		if (wait > 0) lines.unshift({ code: "actuals-missing" });
+		else lines.unshift({ code: wait === 0 ? "due-to-start" : "upcoming" });
 	}
-	if (!input.milestone && !reference.start) lines.push("Start — missing or invalid reference");
-	if (!reference.end) lines.push("Finish — missing or invalid reference");
-	if (forecast) lines.push(variance("Forecast variance", forecast, reference.end));
+	if (!input.milestone && !reference.start) lines.push({ code: "start-missing-reference" });
+	if (!reference.end) lines.push({ code: "finish-missing-reference" });
+	if (forecast) lines.push(variance("forecast-variance", forecast, reference.end));
 	return lines;
 }
 
@@ -189,26 +279,57 @@ function performanceLabel(
 	return undefined;
 }
 
+type DateLabel =
+	| "Baseline start"
+	| "Baseline end"
+	| "Planned start"
+	| "Planned end"
+	| "Status date"
+	| "Actual start"
+	| "Actual end"
+	| "Forecast end";
+
+const DATE_CODES: Readonly<Record<DateLabel, readonly [ReportCode, ReportCode]>> = {
+	"Baseline start": ["baseline-start", "baseline-start-malformed"],
+	"Baseline end": ["baseline-end", "baseline-end-malformed"],
+	"Planned start": ["planned-start", "planned-start-malformed"],
+	"Planned end": ["planned-end", "planned-end-malformed"],
+	"Status date": ["status-date", "status-date-malformed"],
+	"Actual start": ["actual-start", "actual-start-malformed"],
+	"Actual end": ["actual-end", "actual-end-malformed"],
+	"Forecast end": ["forecast-end", "forecast-end-malformed"],
+};
+
+type PeriodLabel = "Baseline" | "Current plan" | "Actual";
+
+const PERIOD_CODES: Readonly<Record<PeriodLabel, readonly [ReportCode, ReportCode]>> = {
+	Baseline: ["baseline-duration-mixed", "baseline-range-reversed"],
+	"Current plan": ["plan-duration-mixed", "plan-range-reversed"],
+	Actual: ["actual-duration-mixed", "actual-range-reversed"],
+};
+
 export function evaluateSchedule(input: ScheduleInput): {
 	report: ScheduleReport;
 	finishVariance?: number;
 	performance?: string;
 	observedProgress?: number;
 } {
-	const details: string[] = [];
-	function point(label: string, value?: string): Point | undefined {
+	const details: ReportLine[] = [];
+	function point(label: DateLabel, value?: string): Point | undefined {
 		if (!value) return;
 		const minute = scheduleMinute(value);
-		details.push(label + " " + value + (minute === undefined ? " — malformed date" : ""));
+		const [valid, malformed] = DATE_CODES[label];
+		details.push({ code: minute === undefined ? malformed : valid, raw: value });
 		if (minute === undefined) return;
 		return { minute, day: value.length === 10 };
 	}
 
-	function period(label: string, start?: Point, end?: Point): Period {
+	function period(label: PeriodLabel, start?: Point, end?: Point): Period {
 		if (start && end) {
-			if (start.day !== end.day) details.push(label + " duration — mixed precision");
+			const [mixed, reversed] = PERIOD_CODES[label];
+			if (start.day !== end.day) details.push({ code: mixed });
 			else if (start.minute > end.minute) {
-				details.push(label + " — reversed range");
+				details.push({ code: reversed });
 				return {};
 			}
 		}
@@ -241,48 +362,45 @@ export function evaluateSchedule(input: ScheduleInput): {
 		(!actual.end && (invalidRange || (actual.start && actual.start.day !== cutoff.day))) ||
 		(actual.end && actual.end.day !== cutoff.day)
 	) {
-		if (!input.cutoff) details.push("Missing status date");
+		if (!input.cutoff) details.push({ code: "missing-status-date" });
 		return {
 			report: {
 				details,
-				baseline: ["Schedule state unavailable"],
-				plan: ["Schedule state unavailable"],
+				baseline: [{ code: "schedule-unavailable" }],
+				plan: [{ code: "schedule-unavailable" }],
 			},
 		};
 	}
 	const forecast = actual.end ? undefined : point("Forecast end", input.forecastEnd);
 	const remaining = difference(forecast, cutoff);
-	if (remaining !== undefined && remaining < 0)
-		details.push(input.indonesian ? "Prakiraan kedaluwarsa" : "Forecast is stale");
-	if (!input.milestone && !actual.start && !actual.end)
-		details.push(input.indonesian ? "Aktual belum diisi" : "Actuals missing");
+	if (remaining !== undefined && remaining < 0) details.push({ code: "forecast-stale" });
+	if (!input.milestone && !actual.start && !actual.end) details.push({ code: "actuals-missing" });
 	if (actual.start) {
 		const elapsed = duration({ start: actual.start, end: actual.end ?? cutoff });
 		if (elapsed !== undefined)
-			details.push(
-				(actual.end ? "Actual duration " : "Elapsed duration ") +
-					amount(elapsed, actual.start, false),
-			);
+			details.push({
+				code: actual.end ? "actual-duration" : "elapsed-duration",
+				value: elapsed,
+				unit: unit(actual.start),
+			});
 	}
 	const observedProgress =
 		end === input.actualEnd && start === input.actualStart ? input.progress : undefined;
 	if (observedProgress !== undefined) {
-		details.push("Progress " + observedProgress + "%");
+		details.push({ code: "progress", value: observedProgress });
 		if (observedProgress === 100 && !actual.end)
-			details.push("Progress is 100% without a recorded finish");
+			details.push({ code: "progress-100-without-finish" });
 		if (observedProgress < 100 && actual.end)
-			details.push("Progress is below 100% with a recorded finish");
+			details.push({ code: "progress-below-100-with-finish" });
 	}
 	if (
 		difference(plan.end, baseline.end) === 0 &&
 		(input.milestone || difference(plan.start, baseline.start) === 0)
 	)
-		details.push(input.indonesian ? "Rencana = baseline" : "Plan = baseline");
-	if (!input.milestone)
-		details.push(variance("Plan drift from baseline start", plan.start, baseline.start));
-	details.push(variance("Plan drift from baseline finish", plan.end, baseline.end));
+		details.push({ code: "plan-equals-baseline" });
+	if (!input.milestone) details.push(variance("plan-drift-start", plan.start, baseline.start));
+	details.push(variance("plan-drift-finish", plan.end, baseline.end));
 	const performance = performanceLabel(baseline, actual, cutoff, forecast, input.indonesian);
-	if (performance) details.push(performance);
 	return {
 		performance,
 		observedProgress,

@@ -549,6 +549,7 @@ export class BasesGanttView extends BasesView {
 							.join(", ") ?? "",
 					]),
 				),
+				tracking.showPerformance,
 			);
 		if (tracking.enabled)
 			this.clearTracks = mountScheduleTracks(this.containerEl, mapped.schedules, {

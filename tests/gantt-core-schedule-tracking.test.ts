@@ -7,6 +7,10 @@ import {
 	scheduleFinishVariance,
 	withScheduleCutoff,
 } from "../src/core/gantt/scheduleTracking";
+import { scheduleText } from "../src/views/gantt/scheduleText";
+
+const en = scheduleText(false);
+const id = scheduleText(true);
 
 const sample = {
 	baselineStart: "2026-01-05",
@@ -34,7 +38,7 @@ for (const [day, start] of [
 				actualStart: "2026-01-" + day,
 				actualEnd: "2026-01-" + endDay,
 			});
-			expect(baseline).toContain(
+			expect(baseline.map(en.line)).toContain(
 				start === "On-time" && finish === "on-time"
 					? "On schedule"
 					: `${start} start, ${finish} finish${start === "Late" && finish !== "late" ? " (recovered)" : ""}`,
@@ -45,36 +49,40 @@ for (const [day, start] of [
 
 it("keeps plan drift, duration and each reference independent", () => {
 	const { baseline, plan, details } = analyzeSchedule(sample);
-	expect(baseline).toContain("Start variance +3d");
-	expect(baseline).toContain("Finish variance +1d");
-	expect(plan).toContain("Finish variance −1d");
-	expect(plan).toContain("Duration variance −2d");
-	expect(details).toContain("Actual duration 8d");
-	expect(details).toContain("Plan drift from baseline start +2d");
+	expect(baseline.map(en.line)).toContain("Start variance +3d");
+	expect(baseline.map(en.line)).toContain("Finish variance +1d");
+	expect(plan.map(en.line)).toContain("Finish variance −1d");
+	expect(plan.map(en.line)).toContain("Duration variance −2d");
+	expect(details.map(en.line)).toContain("Actual duration 8d");
+	expect(details.map(en.line)).toContain("Plan drift from baseline start +2d");
 });
 
 it("counts only observed work and compares forecasts separately", () => {
 	const input = { ...sample, forecastEnd: "2026-01-17", actualEnd: "2026-01-16" };
-	expect(analyzeSchedule({ ...input, cutoff: "2026-01-14" }).baseline).toContain("Due today");
+	expect(analyzeSchedule({ ...input, cutoff: "2026-01-14" }).baseline.map(en.line)).toContain(
+		"Due today",
+	);
 	const report = analyzeSchedule({ ...input, cutoff: "2026-01-15" });
-	expect(report.baseline).toContain("Overdue by 1d");
-	expect(report.plan).toContain("In progress");
-	expect(report.plan).toContain("Forecast variance +1d");
-	expect(report.details).toContain("Elapsed duration 8d");
-	expect(report.details.join()).not.toContain("Actual end 2026-01-16");
-	expect(analyzeSchedule(input).plan.join()).not.toContain("Forecast");
+	expect(report.baseline.map(en.line)).toContain("Overdue by 1d");
+	expect(report.plan.map(en.line)).toContain("In progress");
+	expect(report.plan.map(en.line)).toContain("Forecast variance +1d");
+	expect(report.details.map(en.line)).toContain("Elapsed duration 8d");
+	expect(report.details.map(en.line).join()).not.toContain("Actual end 2026-01-16");
+	expect(analyzeSchedule(input).plan.map(en.line).join()).not.toContain("Forecast");
 });
 
 it("preserves independent finish evidence and rejects invalid ranges", () => {
 	const report = analyzeSchedule({ ...sample, actualStart: undefined, progress: 60 });
-	expect(report.plan).toContain("Finish variance −1d");
-	expect(report.plan).toContain("Start unknown");
-	expect(report.details.join()).toContain("below 100");
-	expect(analyzeSchedule({ ...sample, actualStart: "2026-01-16" }).details.join()).toContain(
-		"reversed",
-	);
-	expect(analyzeSchedule({ ...sample, baselineEnd: "2026-02-30" }).plan).toEqual(
-		analyzeSchedule(sample).plan,
+	expect(report.plan.map(en.line)).toContain("Finish variance −1d");
+	expect(report.plan.map(en.line)).toContain("Start unknown");
+	expect(report.details.map(en.line).join()).toContain("below 100");
+	expect(
+		analyzeSchedule({ ...sample, actualStart: "2026-01-16" })
+			.details.map(en.line)
+			.join(),
+	).toContain("reversed");
+	expect(analyzeSchedule({ ...sample, baselineEnd: "2026-02-30" }).plan.map(en.line)).toEqual(
+		analyzeSchedule(sample).plan.map(en.line),
 	);
 });
 
@@ -86,8 +94,8 @@ it("uses wall-clock minutes and suppresses mixed comparisons", () => {
 		actualStart: undefined,
 		cutoff: "2026-01-15T17:01",
 	});
-	expect(report.plan).toContain("Finish variance +1 min");
-	expect(report.baseline.join()).toContain("mixed precision");
+	expect(report.plan.map(en.line)).toContain("Finish variance +1 min");
+	expect(report.baseline.map(en.line).join()).toContain("mixed precision");
 });
 
 it("defaults to the local reporting minute for timed work", () => {
@@ -101,7 +109,7 @@ it("does not classify reversed actual dates or malformed cutoffs as late work", 
 		{ ...sample, actualStart: "2026-01-16" },
 		{ ...sample, cutoff: "invalid" },
 	]) {
-		expect(analyzeSchedule(input).baseline).toEqual(["Schedule state unavailable"]);
+		expect(analyzeSchedule(input).baseline.map(en.line)).toEqual(["Schedule state unavailable"]);
 	}
 });
 
@@ -113,12 +121,23 @@ it("measures milestone finish against the approved date only after observation",
 		cutoff: "2026-12-26",
 	};
 	expect(scheduleFinishVariance(input)).toBe(26);
-	expect(analyzeSchedule(input).baseline).toEqual(["Finish variance +26d", "Late finish"]);
+	expect(analyzeSchedule(input).baseline.map(en.line)).toEqual([
+		"Finish variance +26d",
+		"Late finish",
+	]);
 	const historical = { ...input, cutoff: "2026-12-25" };
 	expect(scheduleFinishVariance(historical)).toBeUndefined();
-	expect(analyzeSchedule(historical)).toEqual(
-		analyzeSchedule({ ...historical, actualEnd: undefined }),
-	);
+	const historicalReport = analyzeSchedule(historical);
+	const unconfirmed = analyzeSchedule({ ...historical, actualEnd: undefined });
+	expect({
+		baseline: historicalReport.baseline.map(en.line),
+		plan: historicalReport.plan.map(en.line),
+		details: historicalReport.details.map(en.line),
+	}).toEqual({
+		baseline: unconfirmed.baseline.map(en.line),
+		plan: unconfirmed.plan.map(en.line),
+		details: unconfirmed.details.map(en.line),
+	});
 });
 
 it("distinguishes missing confirmation from a known late start and flags stale forecasts", () => {
@@ -132,33 +151,32 @@ it("distinguishes missing confirmation from a known late start and flags stale f
 		indonesian: true,
 	};
 	const report = analyzeSchedule(input);
-	expect(report.details).toContain("Rencana = baseline");
-	expect(report.details).toContain("Aktual belum diisi");
-	expect(report.details.join()).toContain("kedaluwarsa");
-	expect(report.baseline).toContain("Tenggat lewat · aktual belum dikonfirmasi");
-	expect(analyzeSchedule({ ...input, actualStart: sample.actualStart }).baseline).toContain(
-		"Overdue by 2d",
-	);
+	expect(report.details.map(id.line)).toContain("Rencana = baseline");
+	expect(report.details.map(id.line)).toContain("Aktual belum diisi");
+	expect(report.details.map(id.line).join()).toContain("kedaluwarsa");
+	expect(report.baseline.map(id.line)).toContain("Tenggat lewat · aktual belum dikonfirmasi");
+	expect(
+		analyzeSchedule({ ...input, actualStart: sample.actualStart }).baseline.map(en.line),
+	).toContain("Overdue by 2d");
 });
 
 it("reports recovery against only the reference whose finish was met", () => {
 	expect(scheduleFinishVariance(sample)).toBe(1);
-	expect(analyzeSchedule(sample).plan).toContain("Late start, early finish (recovered)");
+	expect(analyzeSchedule(sample).plan.map(en.line)).toContain(
+		"Late start, early finish (recovered)",
+	);
 });
 
-it("assesses performance against baseline only from evidence at the cutoff", () => {
-	expect(analyzeSchedule(sample).details).toContain("Delayed");
-	const recovered = { ...sample, actualEnd: sample.baselineEnd };
-	expect(analyzeSchedule(recovered).details).toContain("Recovered");
-	expect(analyzeSchedule({ ...recovered, indonesian: true }).details).toContain("Terkejar");
-	expect(analyzeSchedule({ ...recovered, actualStart: sample.baselineStart }).details).toContain(
-		"On schedule",
-	);
-	expect(
-		analyzeSchedule({ ...sample, actualStart: sample.baselineStart, actualEnd: "2026-01-13" })
-			.details,
-	).toContain("Ahead");
-	const open = { ...sample, cutoff: "2026-01-10", forecastEnd: "2026-01-16" };
-	expect(analyzeSchedule(open).details).toContain("At risk");
-	expect(analyzeSchedule({ ...open, baselineEnd: undefined }).details).not.toContain("At risk");
+it("reports an open event by its date and a deadline as a contract date", () => {
+	const event = {
+		baselineEnd: "2026-03-10",
+		plannedEnd: "2026-03-10",
+		milestone: "event" as const,
+	};
+	const first = (cutoff: string, milestone: "event" | "deadline" = "event") =>
+		analyzeSchedule({ ...event, milestone, cutoff }).baseline.map(en.line);
+	expect(first("2026-03-06")).toEqual(["Upcoming"]);
+	expect(first("2026-03-10")).toEqual(["Due today"]);
+	expect(first("2026-03-11")).toEqual(["Deadline passed · actuals unconfirmed"]);
+	expect(first("2026-03-11", "deadline")).toEqual(["Contract milestone"]);
 });

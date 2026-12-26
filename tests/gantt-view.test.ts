@@ -517,27 +517,53 @@ it("refreshes actual dates even when Bases reuses groups and file mtime", () => 
 });
 
 it("shows comparisons on hover and keyboard focus without a separate tree", () => {
-	const h = mount(
-		{
-			ganttTracking: true,
-			ganttCutoff: "2026-12-26",
-			ganttBaselineEnd: "note.baseline",
-			ganttComparison: "baseline",
-			ganttActualEnd: "note.finish",
-		},
-		{},
-		{ "note.baseline": new DateValue("2026-11-30"), "note.finish": new DateValue("2026-12-26") },
-	);
+	const config = {
+		ganttTracking: true,
+		ganttCutoff: "2026-12-26",
+		ganttBaselineEnd: "note.baseline",
+		ganttComparison: "baseline",
+		ganttActualEnd: "note.finish",
+	};
+	const values = {
+		"note.baseline": new DateValue("2026-11-30"),
+		"note.finish": new DateValue("2026-12-26"),
+	};
+	const h = mount(config, {}, values);
 	const bar = document.createElement("div");
 	bar.className = "gantt-task-bar";
 	bar.dataset.taskId = "A.md";
 	h.host.appendChild(bar);
 	bar.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-	expect(h.host.querySelector("[role=tooltip]")?.textContent).toContain("+26d");
+	const tooltip = h.host.querySelector("[role=tooltip]")?.textContent;
+	expect(tooltip).toContain("Delayed");
+	expect(tooltip).toContain("+26d");
 	bar.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 	expect(h.host.querySelector("[role=tooltip]")).toBeNull();
 	bar.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
 	expect(h.host.querySelector("[role=tooltip]")).not.toBeNull();
 	h.view.onunload();
 	expect(h.host.querySelector("[role=tooltip]")).toBeNull();
+
+	const hover = (overrides: Record<string, unknown>, data: Record<string, DateValue> = values) => {
+		const mounted = mount({ ...config, ...overrides }, {}, data);
+		const target = document.createElement("div");
+		target.className = "gantt-task-bar";
+		target.dataset.taskId = "A.md";
+		mounted.host.appendChild(target);
+		target.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+		const text = mounted.host.querySelector("[role=tooltip]")?.textContent ?? "";
+		mounted.view.onunload();
+		return text;
+	};
+	const indonesian = hover({ ganttTrackingLanguage: "id" });
+	expect(indonesian).toContain("Terlambat");
+	expect(indonesian).toContain("+26 hari");
+	const noBaseline = hover(
+		{ ganttBaselineEnd: undefined },
+		{ "note.finish": new DateValue("2026-12-26") },
+	);
+	expect(noBaseline).toContain("No baseline");
+	const hidden = hover({ ganttShowPerformance: false });
+	expect(hidden).toContain("+26d");
+	expect(hidden).not.toContain("Delayed");
 });
