@@ -8,6 +8,7 @@ import { readGanttDate } from "../../core/gantt/dates";
 import { parseGanttDependencies, wikiLinkText } from "../../core/gantt/dependencies";
 import { buildPhaseTree, type PhaseGroup, type PhaseInput } from "../../core/gantt/phases";
 import { parseGanttProgress } from "../../core/gantt/progress";
+import type { ScheduleInput } from "../../core/gantt/scheduleTracking";
 import { compareSequence } from "../../core/gantt/sequence";
 import type { EntrySnapshotGroup } from "../../platform/bases/entrySnapshotAdapter";
 import type { GanttOptions, GanttScale } from "./options";
@@ -21,6 +22,7 @@ export interface GanttUnresolvedLink {
 	target: string;
 }
 export interface GanttMappingResult {
+	schedules: Map<string, ScheduleInput>;
 	tasks: Task[];
 	unscheduled: EntrySnapshot[];
 	cycles: string[];
@@ -86,6 +88,7 @@ export function mapSnapshotsToGanttTasks(
 	services: GanttMappingServices,
 	grouped = false,
 ): GanttMappingResult {
+	const schedules = new Map<string, ScheduleInput>();
 	const entries = groups.flatMap((group) => group.entries);
 	const groupByPath = new Map<string, PhaseGroup | null>();
 	for (const [index, group] of groups.entries())
@@ -123,6 +126,31 @@ export function mapSnapshotsToGanttTasks(
 	const unresolved: GanttUnresolvedLink[] = [];
 
 	for (const entry of entries) {
+		const tracking = options.tracking;
+		if (tracking.enabled) {
+			const raw = (id: string | null) => {
+				const value = id ? entry.values.get(id) : undefined;
+				if (!value || value.kind === "missing") return undefined;
+				return text(value) ?? "Invalid date";
+			};
+			const progress = options.progress ? entry.values.get(options.progress) : undefined;
+			const category = tracking.milestoneProperty
+				? text(entry.values.get(tracking.milestoneProperty))
+				: null;
+			schedules.set(entry.path, {
+				milestone: category === tracking.milestoneValue || undefined,
+				indonesian: tracking.indonesian || undefined,
+				plannedStart: raw(options.start),
+				plannedEnd: raw(options.end),
+				baselineStart: raw(tracking.baselineStart),
+				baselineEnd: raw(tracking.baselineEnd),
+				actualStart: raw(tracking.actualStart),
+				actualEnd: raw(tracking.actualEnd),
+				forecastEnd: raw(tracking.forecastEnd),
+				cutoff: tracking.cutoff,
+				progress: parseGanttProgress(text(progress)),
+			});
+		}
 		const startValue = options.start ? entry.values.get(options.start) : undefined;
 		if (startValue?.kind !== "date") {
 			unscheduled.push(entry);
@@ -145,9 +173,13 @@ export function mapSnapshotsToGanttTasks(
 				dateType === "date"
 					? readGanttDate(startSource, "date", "end")!
 					: addScaleStep(start, options.scale);
+		const dependency = (id: string | null) => rawDependency(id ? entry.values.get(id) : undefined);
 		const dependencies = parseGanttDependencies(
 			{
-				FS: rawDependency(options.dependsOn ? entry.values.get(options.dependsOn) : undefined),
+				FS: dependency(options.dependsOn),
+				SS: dependency(options.dependsOnSS),
+				FF: dependency(options.dependsOnFF),
+				SF: dependency(options.dependsOnSF),
 			},
 			(target) => services.resolveLink(target, entry.path)?.path ?? null,
 			(target) => unresolved.push({ path: entry.path, target }),
@@ -205,6 +237,7 @@ export function mapSnapshotsToGanttTasks(
 		});
 	}
 	return {
+		schedules,
 		tasks: [...tasks.values()].sort((a, b) => compareSequence(a.sequence, b.sequence)),
 		unscheduled,
 		cycles: phaseTree.cycles,

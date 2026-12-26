@@ -27,6 +27,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MutationResult } from "../src/platform/mutations/types";
 import { BasesGanttView } from "../src/views/gantt";
 import type { ChartRender } from "../src/views/gantt/chartHost";
+import { mountScheduleTracks, scheduleRangeHandler } from "../src/views/gantt/scheduleTracks";
 import { GanttWriteBack } from "../src/views/gantt/writeBack";
 import { DragController, type DragHost } from "../src/views/swimlane/dragAndDrop";
 import { type CalendarHarness, createCalendarHarness, dayOffset } from "./fixtures/calendar";
@@ -152,20 +153,41 @@ describe("Gantt bounded initial render (PERF-001)", () => {
 
 		try {
 			const tasks = largeGanttTasks(2000);
-			render(h(ReactGanttChart, { tasks, height: 600, width: 1000 }), container);
+			render(
+				h(ReactGanttChart, {
+					tasks,
+					height: 600,
+					width: 1000,
+					rowHeight: 40,
+					allowTaskCreate: false,
+					onRangeChange: scheduleRangeHandler(container),
+				}),
+				container,
+			);
 			// Let the library's post-mount measurement effects settle.
 			await new Promise((resolve) => setTimeout(resolve, 50));
 
-			const body = container.querySelector(".gantt-body");
-			expect(body?.getAttribute("aria-rowcount")).toBe(String(tasks.length));
-
+			// The full scroll extent covers all logical rows, even with only a viewport mounted.
+			const content = container.querySelector<HTMLElement>(".gantt-content");
+			expect(content?.style.height).toBe(`${tasks.length * 40}px`);
 			const mountedRows = container.querySelectorAll(".gantt-rows > *").length;
-			// Before/after: 2,000 logical tasks (aria-rowcount) but only a viewport-sized window of
-			// row DOM nodes is ever mounted — this is the library's own virtualization, not
-			// Unimian's, and it was previously only asserted in the spec's prose (§2.1), never
-			// exercised by a test.
 			expect(mountedRows).toBeGreaterThan(0);
 			expect(mountedRows).toBeLessThan(100);
+			const dispose = mountScheduleTracks(
+				container,
+				new Map(
+					tasks.map((task) => [
+						task.id,
+						{
+							baselineStart: "2026-01-01",
+							baselineEnd: "2026-01-02",
+						},
+					]),
+				),
+				{ showBaseline: true, showActual: false, showForecast: false },
+			);
+			expect(container.querySelectorAll(".unimian-schedule-track")).toHaveLength(mountedRows);
+			dispose();
 		} finally {
 			render(null, container);
 			container.remove();

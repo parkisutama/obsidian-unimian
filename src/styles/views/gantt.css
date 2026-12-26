@@ -288,3 +288,260 @@
 		var(--gantt-bar-text-color)
 	) !important;
 }
+
+.unimian-gantt .unimian-schedule-legend {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--size-4-3);
+	padding: var(--size-2-2) var(--size-4-2);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.unimian-schedule-legend button[aria-pressed="true"] {
+	background: var(--background-modifier-active-hover);
+	color: var(--text-accent);
+}
+
+.unimian-schedule-legend span::before {
+	content: "";
+	display: inline-block;
+	width: 20px;
+	height: 9px;
+	margin-inline-end: 5px;
+	border-radius: 3px;
+	background: var(--text-muted);
+}
+
+.unimian-schedule-legend .actual::before,
+.unimian-gantt .unimian-schedule-track.actual {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.unimian-schedule-legend .baseline::before,
+.unimian-schedule-legend .forecast::before {
+	height: 0;
+	border-top: 2px solid var(--text-muted);
+	vertical-align: middle;
+	background: transparent;
+}
+
+.unimian-schedule-legend .forecast::before {
+	border-top-style: dashed;
+}
+
+.unimian-gantt .unimian-schedule-track {
+	position: absolute;
+	pointer-events: none;
+	bottom: 3px;
+	height: 20px;
+	min-width: 6px;
+	box-sizing: border-box;
+	border-radius: 4px;
+	font-size: var(--font-ui-smaller);
+	line-height: 20px;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.unimian-gantt .unimian-schedule-track.baseline {
+	top: 22px;
+	height: 2px;
+	background: var(--text-muted);
+}
+
+.unimian-gantt .unimian-schedule-track.open {
+	border-right: 3px double var(--background-primary);
+}
+
+.unimian-gantt .unimian-schedule-track.forecast {
+	bottom: 11px;
+	height: 2px;
+	border-top: 2px dashed var(--text-normal);
+}
+
+.unimian-gantt .unimian-schedule-track.forecast.marker {
+	height: 12px;
+	bottom: 7px;
+	background: var(--text-muted);
+}
+
+.unimian-gantt .unimian-schedule-track.missing {
+	color: var(--text-muted);
+}
+
+.unimian-gantt .unimian-schedule-track.stale,
+.unimian-gantt .unimian-schedule-track.overdue {
+	color: var(--text-warning);
+}
+
+.unimian-schedule-track .unimian-track-label {
+	display: inline-block;
+	padding-inline: 6px;
+	pointer-events: auto;
+}
+
+.unimian-schedule-track.narrow .unimian-track-label {
+	position: absolute;
+	left: 100%;
+	color: var(--text-normal);
+	background: var(--background-primary);
+}
+
+.unimian-schedule-track:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: 1px;
+}
+
+.unimian-gantt:has(.unimian-schedule-hover) {
+	position: relative;
+}
+
+.unimian-gantt .unimian-schedule-hover {
+	position: absolute;
+	z-index: var(--layer-popover);
+	pointer-events: none;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-s);
+	border-radius: var(--radius-m);
+	padding: var(--size-4-3);
+	font-size: var(--font-ui-small);
+	white-space: pre-line;
+	max-width: min(95%, 26rem);
+	max-height: 95%;
+	overflow: hidden;
+}
+
+.unimian-schedule-hover::first-line {
+	font-weight: var(--font-semibold);
+}
+
+.unimian-gantt .unimian-schedule-report {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+	gap: var(--size-4-2);
+	padding-block: var(--size-4-2);
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+
+.unimian-schedule-track.missing.narrow .unimian-track-label {
+	left: 0;
+	padding-left: 0;
+	color: inherit;
+}
+
+.unimian-gantt .unimian-schedule-track.stale.marker {
+	background: var(--text-warning);
+	top: 6px;
+}
+
+.unimian-schedule-track.stale .unimian-track-label {
+	color: var(--text-warning);
+	top: -4px;
+}
+
+.unimian-schedule-track:focus-visible .unimian-track-label {
+	outline: 2px solid var(--interactive-accent);
+}
+
+.unimian-gantt .unimian-schedule-track.narrow.label-before .unimian-track-label {
+	left: auto;
+	right: 100%;
+}
+
+/* Actual work gestures occupy only the lower lane. */
+.unimian-gantt .unimian-actual-lane {
+	position: absolute;
+	inset: auto 0 3px;
+	height: 20px;
+	pointer-events: none;
+	user-select: none;
+}
+
+.unimian-gantt .unimian-actual-lane.is-empty,
+.unimian-gantt .unimian-actual-move {
+	pointer-events: auto;
+	touch-action: none;
+	cursor: crosshair;
+}
+
+.unimian-gantt .unimian-actual-lane button {
+	position: absolute;
+	bottom: 0;
+	transform: translateX(-100%);
+	height: 20px;
+	width: 20px;
+	padding: 0;
+	cursor: pointer;
+}
+
+.unimian-gantt .unimian-actual-move,
+.unimian-gantt .unimian-actual-preview {
+	position: absolute;
+	height: 100%;
+	min-width: 6px;
+	border-radius: 4px;
+	cursor: grab;
+}
+
+.unimian-gantt .unimian-actual-resize {
+	position: absolute;
+	height: 100%;
+	width: 8px;
+	cursor: ew-resize;
+}
+
+.unimian-gantt .unimian-actual-resize.start {
+	left: -4px;
+}
+
+.unimian-gantt .unimian-actual-resize.end {
+	right: -4px;
+}
+
+.unimian-gantt .unimian-actual-move:hover .unimian-actual-resize {
+	background: var(--text-on-accent);
+	opacity: 0.7;
+}
+
+.unimian-gantt .unimian-actual-preview {
+	pointer-events: none;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	outline: 2px solid var(--text-normal);
+	white-space: nowrap;
+	font-size: var(--font-ui-smaller);
+	line-height: 20px;
+}
+
+.unimian-gantt .unimian-actual-preview.is-invalid {
+	outline-color: var(--text-error);
+}
+
+/* Keep the category surface legible even at 100% progress. */
+.unimian-gantt:has(.unimian-schedule-track) .gantt-task-bar:not(.summary) .gantt-progress-fill {
+	top: auto;
+	bottom: 0;
+	height: 4px;
+	background: var(--gantt-bar-text-color, var(--text-normal));
+	opacity: 0.65;
+}
+
+.unimian-gantt .gantt-rows:has(.unimian-schedule-track) {
+	z-index: 1;
+}
+
+.unimian-gantt .unimian-actual-lane.is-empty:hover {
+	background: var(--background-modifier-hover);
+}
+
+.unimian-gantt .unimian-dependency-type {
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+}

@@ -264,3 +264,148 @@ describe("Bases to Gantt task mapping (GBETA-008)", () => {
 		expect(result.tasks[0]).not.toHaveProperty("progress");
 	});
 });
+
+describe("Schedule tracking options", () => {
+	it("requires explicit progress editing and keeps the chart's native progress", () => {
+		const settings = {
+			ganttTracking: true,
+			ganttReadOnly: false,
+			ganttProgress: "note.progress",
+			ganttStart: "note.start",
+		};
+		const defaults = options(settings);
+		expect(defaults.tracking).toMatchObject({
+			editActual: false,
+			showLegend: false,
+			showPerformance: true,
+		});
+		expect(defaults.allowProgress).toBe(false);
+		const config = options({
+			...settings,
+			ganttAllowProgress: true,
+			ganttEditActual: true,
+			ganttShowLegend: true,
+			ganttShowPerformance: false,
+		});
+		expect(config.allowProgress).toBe(true);
+		expect(config.tracking).toMatchObject({
+			editActual: true,
+			showLegend: true,
+			showPerformance: false,
+		});
+		const result = mapSnapshotsToGanttTasks(
+			[
+				group([
+					snapshot("A.md", { "note.start": date("2026-01-07"), "note.progress": number(45) }),
+				]),
+			],
+			config,
+			services,
+		);
+		expect(result.tasks[0]?.progress).toBe(45);
+	});
+
+	it("keeps additional dependency types read-only and separate from FS scheduling", () => {
+		const config = options({
+			ganttStart: "note.start",
+			ganttDependencyFS: "note.fs",
+			ganttDependencySS: "note.ss",
+			ganttDependencyFF: "note.ff",
+			ganttDependencySF: "note.sf",
+			ganttDependencyShift: "overlap",
+		});
+		expect(config).toMatchObject({
+			allowLinkCreate: false,
+			allowLinkDelete: false,
+			dependencyShift: "none",
+		});
+		const result = mapSnapshotsToGanttTasks(
+			[
+				group([
+					snapshot("A.md", {
+						"note.start": date("2026-01-07"),
+						"note.fs": link("B"),
+						"note.ss": link("C"),
+						"note.ff": link("D"),
+						"note.sf": link("E"),
+					}),
+				]),
+			],
+			config,
+			services,
+		);
+		expect(result.tasks[0]?.dependencies).toEqual([
+			{ targetId: "B.md", type: "FS" },
+			{ targetId: "C.md", type: "SS" },
+			{ targetId: "D.md", type: "FF" },
+			{ targetId: "E.md", type: "SF" },
+		]);
+	});
+
+	it("matches the configured milestone value and selects the reporting language", () => {
+		const config = options({
+			ganttTracking: true,
+			ganttMilestoneProperty: "note.jenis",
+			ganttMilestoneValue: "Kontrak",
+			ganttTrackingLanguage: "id",
+		});
+		const result = mapSnapshotsToGanttTasks(
+			[
+				group([
+					snapshot("A.md", { "note.jenis": text("Kontrak") }),
+					snapshot("B.md", { "note.jenis": text("Kontrak tambahan") }),
+				]),
+			],
+			config,
+			services,
+		);
+		expect(result.schedules.get("A.md")).toMatchObject({ milestone: true, indonesian: true });
+		expect(result.schedules.get("B.md")?.milestone).toBeFalsy();
+		expect(options({ ganttTrackingLanguage: "en" }).tracking.indonesian).toBe(false);
+	});
+
+	it("preserves missing commitments and unscheduled evidence", () => {
+		const config = options({
+			ganttTracking: true,
+			ganttStart: "note.start",
+			ganttEnd: "note.end",
+			ganttBaselineStart: "note.approved",
+			ganttBaselineEnd: "note.due",
+			ganttActualEnd: "note.finished",
+			ganttProgress: "note.progress",
+			ganttShowProgress: false,
+		});
+		expect(config.tracking.comparison).toBe("both");
+		const result = mapSnapshotsToGanttTasks(
+			[
+				group([
+					snapshot("A.md", { "note.start": date("2026-01-07"), "note.progress": number(100) }),
+					snapshot("B.md", { "note.finished": text("malformed") }),
+				]),
+			],
+			config,
+			services,
+		);
+		expect(result.schedules.get("A.md")).toEqual({ plannedStart: "2026-01-07", progress: 100 });
+		expect(result.schedules.get("B.md")).toEqual({ actualEnd: "malformed" });
+	});
+
+	it("blocks edits when tracking aliases a writable property", () => {
+		for (const key of [
+			"ganttStart",
+			"ganttEnd",
+			"ganttProgress",
+			"ganttDependencyFS",
+			"ganttOrder",
+			"ganttParent",
+		]) {
+			const settings = {
+				ganttReadOnly: false,
+				[key]: "note.shared",
+				ganttActualStart: "note.shared",
+			};
+			expect(options(settings).readOnly).toBe(false);
+			expect(options({ ...settings, ganttTracking: true }).readOnly).toBe(true);
+		}
+	});
+});

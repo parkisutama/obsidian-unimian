@@ -110,7 +110,7 @@ export class GanttChartHost {
 		this.handle?.addTask();
 	}
 
-	/** Row height is a CSS-only update; unchanged task/prop references do not repaint Preact. */
+	/** Unchanged task/prop references do not repaint Preact. */
 	update(model: GanttChartModel): void {
 		this.containerEl.style.setProperty("--gantt-row-height", `${model.rowHeight}px`);
 		const repaint =

@@ -173,7 +173,7 @@ describe("Gantt skeleton (GBETA-004)", () => {
 		harness.view.onunload();
 	});
 
-	it("applies row height through CSS without rebuilding or repainting tasks", () => {
+	it("updates chart layout without rebuilding tasks", () => {
 		const harness = mount();
 		const firstTasks = lastProps(harness).tasks;
 		const renderCount = harness.renders.length;
@@ -181,7 +181,8 @@ describe("Gantt skeleton (GBETA-004)", () => {
 		harness.view.onDataUpdated();
 
 		expect(harness.host.style.getPropertyValue("--gantt-row-height")).toBe("64px");
-		expect(harness.renders).toHaveLength(renderCount);
+		expect(harness.renders).toHaveLength(renderCount + 1);
+		expect(lastProps(harness).rowHeight).toBe(64);
 		expect(lastProps(harness).tasks).toBe(firstTasks);
 		harness.view.onunload();
 	});
@@ -281,14 +282,9 @@ describe("Gantt skeleton (GBETA-004)", () => {
 
 	it("formats Date tooltips as calendar dates without exposing the library UTC model", () => {
 		const harness = mount({ ganttScale: "week" });
-		const formats = lastProps(harness).formats as Record<
-			string,
-			{ tooltip(date: { format(pattern: string): string }): string }
-		>;
-		const date = { format: vi.fn((pattern: string) => pattern) };
-
-		expect(formats.week?.tooltip(date)).toBe("YYYY-MM-DD");
-		expect(date.format).toHaveBeenCalledWith("YYYY-MM-DD");
+		const formats = lastProps(harness).formats as Record<string, { tooltip(date: Date): string }>;
+		const date = new Date("2026-01-05T23:30:00Z");
+		expect(formats.week?.tooltip(date)).toBe("2026-01-05");
 		harness.view.onunload();
 	});
 
@@ -462,4 +458,86 @@ describe("Gantt skeleton (GBETA-004)", () => {
 		expect(notices).toEqual([]);
 		harness.view.onunload();
 	});
+});
+
+it("refreshes nested tracking settings without a data echo and clears comparisons when disabled", () => {
+	const harness = mount({ ganttTracking: true, ganttCutoff: "2026-01-05" });
+	expect(harness.host.textContent).not.toContain("Schedule comparisons");
+	expect(harness.host.querySelector(".unimian-schedule-legend")).toBeNull();
+	const count = harness.renders.length;
+	harness.setConfig("ganttCutoff", "2026-01-06");
+	harness.view.onDataUpdated();
+	expect(harness.renders.length).toBe(count + 1);
+	harness.setConfig("ganttTracking", false);
+	harness.view.onDataUpdated();
+	expect(harness.host.textContent).not.toContain("Schedule comparisons");
+	harness.view.onunload();
+});
+
+it("reserves a second lane only while actuals are visible and offers a plan-only toggle", () => {
+	const h = mount({
+		ganttTracking: true,
+		ganttShowLegend: true,
+		ganttTrackingLanguage: "id",
+		ganttCutoff: "2026-12-26",
+	});
+	expect(lastProps(h).rowHeight).toBe(80);
+	expect(lastProps(h).barHeight).toBe(26);
+	const toggle = h.host.querySelector<HTMLButtonElement>(".unimian-schedule-legend button");
+	expect(toggle?.textContent).toBe("Rencana vs Aktual");
+	toggle?.click();
+	expect(h.configWrites).toContainEqual(["ganttShowActual", false]);
+	h.setConfig("ganttShowActual", false);
+	h.view.onDataUpdated();
+	expect(lastProps(h).rowHeight).toBe(40);
+	h.setConfig("ganttTracking", false);
+	h.view.onDataUpdated();
+	expect(h.host.querySelector(".unimian-schedule-legend button")).toBeNull();
+	h.view.onunload();
+});
+
+it("refreshes actual dates even when Bases reuses groups and file mtime", () => {
+	const values = { "note.finish": new DateValue("2026-12-25") };
+	const h = mount(
+		{ ganttTracking: true, ganttActualEnd: "note.finish", ganttCutoff: "2026-12-26" },
+		{},
+		values,
+	);
+	const read = () => {
+		const host = document.createElement("div");
+		const detail = lastProps(h).renderDetail as (props: unknown) => ComponentChild;
+		renderPreact(detail({ task: (lastProps(h).tasks as unknown[])[0] }), host);
+		return host.textContent;
+	};
+	expect(read()).toContain("Actual end 2026-12-25");
+	values["note.finish"] = new DateValue("2026-12-26");
+	h.view.onDataUpdated();
+	expect(read()).toContain("Actual end 2026-12-26");
+	h.view.onunload();
+});
+
+it("shows comparisons on hover and keyboard focus without a separate tree", () => {
+	const h = mount(
+		{
+			ganttTracking: true,
+			ganttCutoff: "2026-12-26",
+			ganttBaselineEnd: "note.baseline",
+			ganttComparison: "baseline",
+			ganttActualEnd: "note.finish",
+		},
+		{},
+		{ "note.baseline": new DateValue("2026-11-30"), "note.finish": new DateValue("2026-12-26") },
+	);
+	const bar = document.createElement("div");
+	bar.className = "gantt-task-bar";
+	bar.dataset.taskId = "A.md";
+	h.host.appendChild(bar);
+	bar.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+	expect(h.host.querySelector("[role=tooltip]")?.textContent).toContain("+26d");
+	bar.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+	expect(h.host.querySelector("[role=tooltip]")).toBeNull();
+	bar.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+	expect(h.host.querySelector("[role=tooltip]")).not.toBeNull();
+	h.view.onunload();
+	expect(h.host.querySelector("[role=tooltip]")).toBeNull();
 });

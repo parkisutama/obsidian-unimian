@@ -144,7 +144,7 @@ SOFTWARE.
 ## Gantt Chart
 
 - Source: <https://github.com/jaeungkim/gantt-chart>
-- Packages: `@jaeungkim/gantt-chart@1.5.1`
+- Packages: `@jaeungkim/gantt-chart@1.7.0`
 - License: MIT
 - Used for: Gantt view; JavaScript bundled in `main.js` (rendered through Preact), unmodified stylesheet included in `styles.css`
 
@@ -175,7 +175,7 @@ SOFTWARE.
 ## Day.js (inlined in Gantt Chart)
 
 - Source: <https://github.com/iamkun/dayjs>
-- Packages: none separately bundled; `dayjs@1.11.23` is inlined in `@jaeungkim/gantt-chart@1.5.1`'s `dist`
+- Packages: none separately bundled; `dayjs@1.11.23` is inlined in `@jaeungkim/gantt-chart@1.7.0`'s `dist`
 - License: MIT
 - Used for: Date math inside the Gantt chart; bundled in `main.js`
 
@@ -206,7 +206,7 @@ SOFTWARE.
 ## Zustand (inlined in Gantt Chart)
 
 - Source: <https://github.com/pmndrs/zustand>
-- Packages: none separately bundled; `zustand@5.0.15` is inlined in `@jaeungkim/gantt-chart@1.5.1`'s `dist`
+- Packages: none separately bundled; `zustand@5.0.15` is inlined in `@jaeungkim/gantt-chart@1.7.0`'s `dist`
 - License: MIT
 - Used for: State store inside the Gantt chart; bundled in `main.js`
 

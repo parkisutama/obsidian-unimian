@@ -1,5 +1,8 @@
 # Spec: Gantt — a phase-aware Gantt view built on `@jaeungkim/gantt-chart`
 
+Opt-in extension: [Schedule tracking and variance](gantt-schedule-tracking.md), pending native acceptance.
+Proposed dependency extension: [Dependency task logic](../../tasks/gantt/dependency-task-logic.md).
+
 Formerly named "Gantt Beta"; the task ids below keep the `GBETA-` prefix from that time, because commits and reviews refer to them.
 
 Status: Accepted 2026-09-20 — replaces Frappe Gantt (see §11); removal tracked in gantt-frappe-removal.md
@@ -97,8 +100,8 @@ and writes only changed fields of changed notes.
 
 | Gesture | Library callback | Properties written |
 |---|---|---|
-| Move / resize / keyboard date edit | `onTasksChange` | Start/End (formatted per D7, inclusive end restored for `Date`) |
-| Progress drag / keyboard | `onTasksChange` | Progress (integer) |
+| Move / resize / detail date edit | `onTasksChange` | Start/End (formatted per D7, inclusive end restored for `Date`) |
+| Progress detail edit | `onTasksChange` | Progress (integer) |
 | Summary (phase) bar drag | `onTasksChange` | Start/End of every moved descendant; phase dates only if "Write phase dates" is on |
 | Draw a dependency | `onDependencyCreate` → `onTasksChange` | A finish-to-start line from predecessor end to successor start appends `[[predecessor]]` to Depends on in the successor note. Other endpoint combinations are rejected in v1. |
 | Enter or drag a reversed range | Before any mutation | Reject the change, restore the last valid chart state, and show a notice. Date & time permits an equal start/end as a zero-duration milestone; Date requires its inclusive End to be on or after Start. |
@@ -206,7 +209,7 @@ fight over a `.base` file.
   `YYYY-MM-DD`), Snap to working days, First day of week, Zoom with Ctrl/Cmd + wheel,
   Infinite scroll, Scroll to today on open.
 - **Layout:** Phases (hierarchy), Task list, Row numbers, Detail panel, Show progress,
-  Tooltip, Row height (CSS-only option via `ViewOptionSchema`).
+  Tooltip, Row height (reuses mapped tasks and updates the chart layout).
 - **Editing:** Read only, Move bars, Resize bars, Edit progress, Draw dependencies, Delete
   dependencies, Reorder rows, Create by drawing, When predecessor moves (do not shift / shift
   only on overlap / shift and maintain time), Write phase dates.
@@ -271,7 +274,7 @@ user opts in). A development-build base saved with `type: wise-view-gantt-beta` 
 
 ## 5. Constraints and known library limitations
 
-| Limitation (v1.5.1) | Handling |
+| Limitation (v1.7.0) | Handling |
 |---|---|
 | React peer dependency | D1: `preact/compat` alias; pnpm `peerDependencyRules` for the missing React peer. |
 | UTC-only layout | D7 floating-time adapter. UTC is an internal chart coordinate system, not the user's storage semantics, and must not appear in Date labels. The library places its today line, scroll-to-today, and "Add task" draft at the real instant, which sits `|UTC offset|` hours away from a floating local time. The today line is corrected with a CSS offset (`--gantt-local-today-offset`, exact at day and week scale, approximate at month and coarser). Scroll-to-today and the "Add task" draft are not corrected: between local midnight and the offset hours they land on the neighbouring day. Runtime local time is detected from the owning window (`Intl.DateTimeFormat().resolvedOptions().timeZone`). Upstream request drafted in `tasks/gantt/upstream-issues.md`. |
@@ -280,7 +283,8 @@ user opts in). A development-build base saved with `type: wise-view-gantt-beta` 
 | Whole-array `onTasksChange` | Diffing (§3.4). |
 | No context-menu/hover callbacks | Delegated listeners on `data-task-id`. |
 | Library reports a typed dependency | The v1 adapter accepts only end-to-start/FS and persists one Depends on link (§3.4). |
-| Fixed 28 px bar height | Only row height is configurable. |
+| Row and bar sizing | Pass row height to the chart and let it scale bar height. |
+| Keyboard and ARIA support removed upstream | Use native disclosures for schedule comparisons. Chart keyboard editing and grid semantics require separate native review. |
 | Progress fill is the bar color mixed 62% with black | Near-black bar colors get a fill indistinguishable from the bar (contrast 1.00). Gantt mixes toward the bar's own text color instead (white on dark bars, black on light ones) at 50%: minimum contrast 2.62 over 20 sample colors from black to white, against 1.00 before. Pure CSS, applies to bars with an explicit `color`. |
 | Whole-Base cost | Measured 2026-09-20 (`tests/gantt-scale.test.ts`): 5000 notes map in 160 ms and a bar move does 60 ms of main-thread work (was 883 ms and 1190 ms before removing per-task linear scans and per-comparison collators). Chart rendering is virtualized by the library. |
 | Links that name no note | Reported once per link with a Notice ("could not find N dependency links"); links to notes merely filtered out of the Base are not errors. |

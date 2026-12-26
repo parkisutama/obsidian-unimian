@@ -123,6 +123,53 @@ progress: 40
 ---
 ```
 
+### Suggested Gantt properties
+
+Keep your existing property names. In **Configure view**, map each field to the role it plays
+in your Base. A note needs a start date to appear on the timeline. Add an end date for work
+that spans several days. A Date end includes the last day of work.
+
+| Role | Example keys | Obsidian type | When to use |
+| --- | --- | --- | --- |
+| Label | `title` | Text | Optional. The file name works without a title. |
+| Current plan | `date_start`, `date_end` | Date | The dates you expect to work now |
+| Baseline | `baseline_start`, `baseline_end` | Date | Keep the approved dates when the plan changes |
+| Actual work | `actual_start`, `actual_end` | Date | Record observed dates. Leave the finish absent while work continues. |
+| Forecast | `forecast_end` | Date | Estimate the finish of open work |
+| Progress | `progress` | Number | Record a percentage from 0 to 100 |
+| Depends on | `depends_on` | List of note links | Link to predecessors from the successor |
+| Color by | `category`, `status` or another field | Text or List | Choose the property whose value colors you use |
+| Milestone | `kind` | Text | Map **Milestone property** and select the matching **Milestone value** |
+| Grouping and sequence | `parent`, `order` | Link and Number | Use existing phase relationships and ordering |
+
+For example, a revised plan can finish after the approved date. This note records work in
+progress and keeps the estimated finish separate from the actual finish.
+
+```yaml
+---
+title: Review drawings
+baseline_start: 2026-03-02
+baseline_end: 2026-03-10
+date_start: 2026-03-04
+date_end: 2026-03-12
+actual_start: 2026-03-04
+forecast_end: 2026-03-11
+progress: 60
+depends_on:
+  - "[[Prepare drawings]]"
+---
+```
+
+If your vault uses `awal` and `akhir`, map those directly to **Start date** and **End date**.
+Enable **Schedule tracking** to compare dates. Use matching precision for dates you compare.
+Keep baseline and actual fields separate from editable plan fields.
+
+Optional management fields include `status` and `priority` (Text), `assignee` (List of links)
+and `project` (a note link). Choose values and colors in your own property presets. Unimian
+assigns no special meaning or fixed color to a category name. Use a Bases table to review
+these fields across notes. See the [schedule tracking guide](docs/specs/gantt-schedule-tracking.md)
+for comparison rules.
+
 ---
 
 ## Platform support

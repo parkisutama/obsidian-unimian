@@ -6,6 +6,8 @@ import { type ComponentChild, h } from "preact";
 import type { NormalizedValue } from "../../core/entries/NormalizedValue";
 import { type GanttPropertyDateType, readGanttDate, writeGanttDate } from "../../core/gantt/dates";
 
+import { type ScheduleSelection, scheduleReport } from "./scheduleReport";
+
 const ZONED_DATE = /(?:Z|[+-]\d{2}:\d{2})$/i;
 const DURATION = /^\s*(\d+(?:\.\d+)?)\s*([mhd])\s*$/i;
 
@@ -33,6 +35,7 @@ export interface GanttDependencyInfo {
 }
 
 export interface GanttDetailPanelOptions {
+	schedule?: ScheduleSelection;
 	dependencyInfo?: (taskId: string) => GanttDependencyInfo;
 	taskName?: (taskId: string) => string | null;
 	canEditEnd: boolean;
@@ -281,6 +284,7 @@ export function renderGanttDetail(
 					)
 				: null,
 		),
+		options.schedule && scheduleReport(options.schedule),
 		options.dependsOnProperty && dependencies.length > 0
 			? h(
 					"section",
@@ -307,6 +311,7 @@ export function renderGanttDetail(
 								class: "unimian-gantt-detail__dependency",
 								key: `${dependency.type}:${dependency.targetId}`,
 							},
+							h("span", { class: "unimian-dependency-type" }, dependency.type),
 							noteLink(
 								dependency.targetId,
 								options.taskName?.(dependency.targetId) ?? basename(dependency.targetId),

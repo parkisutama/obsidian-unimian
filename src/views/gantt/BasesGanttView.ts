@@ -17,6 +17,7 @@ import {
 	computeDependencyStatus,
 	dependencyStatusOf,
 } from "../../core/gantt/dependencyStatus";
+import { withScheduleCutoff } from "../../core/gantt/scheduleTracking";
 import { resolvePrettyPropertiesColor } from "../../integrations/PrettyPropertiesAdapter";
 import type UnimianPlugin from "../../main";
 import {
@@ -33,6 +34,7 @@ import type { GrantedMutations } from "../../platform/mutations/grants";
 import { activateEntry, openPath } from "../../platform/navigation/NavigationService";
 import { NoteTemplateService } from "../../services/NoteTemplateService";
 import { PropertyTypeService } from "../../services/PropertyTypeService";
+import { mountActualGestures } from "./actualGestures";
 import { type ChartRender, GanttChartHost, type GanttChartModel } from "./chartHost";
 import { type GanttDetailEntry, renderGanttDetail } from "./detailPanel";
 import { EchoGate } from "./echoGate";
@@ -40,6 +42,8 @@ import { migrateLegacyOptions } from "./legacyOptions";
 import { installGanttNavigation } from "./navigation";
 import type { GanttOptions } from "./options";
 import { ganttRequestedProperties, readGanttOptions } from "./options";
+import { mountScheduleHover, scheduleLegend } from "./scheduleReport";
+import { mountScheduleTracks, scheduleRangeHandler } from "./scheduleTracks";
 import { mapSnapshotsToGanttTasks } from "./taskMapping";
 import { GanttToolbar } from "./toolbar";
 import { GanttWriteBack } from "./writeBack";
@@ -61,13 +65,18 @@ export function localTodayOffsetPx(
 	return -timezoneOffsetMinutes * PIXELS_PER_MINUTE[scale];
 }
 
-/** rowHeight is a pure CSS variable (see onDataUpdated's `--gantt-row-height`); every other option affects the data model. */
+/** rowHeight reuses mapped tasks (see onDataUpdated's `--gantt-row-height`); every other option affects the data model. */
 const GANTT_OPTION_SCHEMA = createViewOptionSchema(["rowHeight"]);
 
 export class BasesGanttView extends BasesView {
 	type = BASES_GANTT_VIEW_ID;
 	private readonly runtime: ViewRuntime;
 	private readonly chart: GanttChartHost;
+	private readonly legend: HTMLElement;
+	private clearHover?: () => void;
+	private clearGestures?: () => void;
+	private clearTracks?: () => void;
+	private refreshTimer?: number;
 	private readonly toolbar: GanttToolbar;
 	private reportedCycles = new Set<string>();
 	private reportedUnresolved = new Set<string>();
@@ -122,6 +131,8 @@ export class BasesGanttView extends BasesView {
 		this.runtime = new ViewRuntime(containerEl);
 		this.containerEl.addClass("unimian-gantt");
 		const toolbarEl = containerEl.createDiv();
+		this.legend = containerEl.createDiv();
+
 		const chartEl = containerEl.createDiv({ cls: "unimian-gantt-chart" });
 		this.chart = this.runtime.own(new GanttChartHost(chartEl, this.runtime, renderChart));
 		installGanttNavigation({
@@ -191,13 +202,15 @@ export class BasesGanttView extends BasesView {
 		this.importLegacyOptions();
 		const previousOptions = this.currentOptions;
 		const options = readGanttOptions(this.config);
+		const dual = options.tracking.enabled && options.tracking.showActual;
+		if (dual) options.rowHeight = Math.max(80, options.rowHeight);
 		this.currentOptions = options;
 		this.containerEl.style.setProperty("--gantt-row-height", `${options.rowHeight}px`);
 		this.setTodayOffset(options.scale);
 		const visibleProperties = this.config.getOrder();
 
 		// PERF-002: an identical update (same entries/order/groups/config as last time) skips
-		// rebuilding entirely; one where only rowHeight (a CSS-only option) changed takes a
+		// rebuilding entirely; one where only rowHeight changed takes a
 		// cheap fast path instead of remapping every entry, the same way Timeline's
 		// RenderScheduler decides between 'skip'/'css-only'/'full'.
 		const signature = computeRenderSignature(
@@ -211,10 +224,15 @@ export class BasesGanttView extends BasesView {
 		const identicalGroupedData = this.lastGroupedData === this.data.groupedData;
 		this.lastGroupedData = this.data.groupedData;
 		let decision = this.renderScheduler.decide(signature, GANTT_OPTION_SCHEMA, changedConfigKeys);
-		if (decision !== "full" && !identicalGroupedData) decision = "full";
+		if (decision !== "full" && (!identicalGroupedData || options.tracking.enabled))
+			decision = "full";
 		if (decision === "skip") return;
 		if (decision === "css-only" && this.lastModel) {
-			this.lastModel = { ...this.lastModel, rowHeight: options.rowHeight };
+			this.lastModel = {
+				...this.lastModel,
+				rowHeight: options.rowHeight,
+				props: { ...this.lastModel.props, rowHeight: options.rowHeight },
+			};
 			this.chart.update(this.lastModel);
 			return;
 		}
@@ -254,6 +272,27 @@ export class BasesGanttView extends BasesView {
 			},
 			grouped,
 		);
+		const tracking = options.tracking;
+		scheduleLegend(this.legend, tracking, () =>
+			this.config.set("ganttShowActual", !tracking.showActual),
+		);
+		if (tracking.conflict && !previousOptions?.tracking.conflict)
+			new Notice("Gantt editing disabled. Map tracking dates separately from writable properties.");
+		this.clearGestures?.();
+		this.clearGestures = undefined;
+		this.clearTracks?.();
+		this.clearTracks = undefined;
+		if (this.refreshTimer !== undefined) this.runtime.win.clearTimeout(this.refreshTimer);
+		const now = new Date();
+		for (const [path, input] of mapped.schedules)
+			mapped.schedules.set(path, withScheduleCutoff(input, now));
+		this.clearHover?.();
+		if (mapped.schedules.size && !tracking.cutoff) {
+			this.refreshTimer = this.runtime.win.setTimeout(
+				() => this.onDataUpdated(),
+				60000 - (now.getTime() % 60000),
+			);
+		}
 		// Blocking is Depends on read from the other side: derived here, never stored.
 		const dependencyStatus = computeDependencyStatus(mapped.tasks, {
 			trackCompletion: Boolean(options.progress),
@@ -332,8 +371,11 @@ export class BasesGanttView extends BasesView {
 			mutationProperties.start?.type === "datetime" || mutationProperties.end?.type === "datetime";
 		const formats: GanttProps["formats"] = {
 			[options.scale]: {
-				tooltip: (date: { format(pattern: string): string }) =>
-					date.format(showTime ? "YYYY-MM-DD HH:mm" : "YYYY-MM-DD"),
+				tooltip: (date: Date) =>
+					date
+						.toISOString()
+						.slice(0, showTime ? 16 : 10)
+						.replace("T", " "),
 			},
 		};
 		const dateTypes = mutationProperties.dateTypes;
@@ -378,9 +420,16 @@ export class BasesGanttView extends BasesView {
 					options.allowLinkDelete &&
 					writable(options.dependsOn) &&
 					Boolean(this.mutations.dependency),
-				dependsOnProperty: options.dependsOn,
+				dependsOnProperty:
+					options.dependsOn ?? options.dependsOnSS ?? options.dependsOnFF ?? options.dependsOnSF,
 				progressProperty: options.progress,
 				entry: detailEntry(detailProps.task.id),
+				schedule: mapped.schedules.has(detailProps.task.id)
+					? {
+							input: mapped.schedules.get(detailProps.task.id)!,
+							comparison: tracking.comparison,
+						}
+					: undefined,
 				localTimeZone: timezone,
 				taskName: (id) => taskNames.get(id) ?? null,
 				dependencyInfo: (id) => {
@@ -414,6 +463,8 @@ export class BasesGanttView extends BasesView {
 			rowHeight: options.rowHeight,
 			props: {
 				defaultScale: options.scale,
+				...(dual ? { barHeight: 26 } : {}),
+				rowHeight: options.rowHeight,
 				readOnly: options.readOnly,
 				hierarchy: options.phases,
 				showTaskList: options.showTaskList,
@@ -423,7 +474,7 @@ export class BasesGanttView extends BasesView {
 				formats,
 				showRowNumbers: options.showRowNumbers,
 				showDetail: options.showDetail,
-				showTooltip: options.showTooltip,
+				showTooltip: options.showTooltip && !tracking.enabled,
 				...(options.showDetail ? { renderDetail } : {}),
 				showNonWorkingDays: options.showNonWorkingDays,
 				workingWeekdays: options.workingWeekdays
@@ -436,7 +487,8 @@ export class BasesGanttView extends BasesView {
 					.filter(Boolean),
 				firstDayOfWeek: options.firstDayOfWeek,
 				zoomOnWheel: options.zoomOnWheel,
-				infiniteScroll: options.infiniteScroll,
+				infiniteScroll: tracking.enabled || options.infiniteScroll,
+				...(tracking.enabled ? { onRangeChange: scheduleRangeHandler(this.containerEl) } : {}),
 				...(options.scrollToToday ? { initialScrollTo: "today" as const } : {}),
 				allowMove:
 					editable && options.allowMove && writable(options.start) && Boolean(this.mutations.date),
@@ -463,15 +515,83 @@ export class BasesGanttView extends BasesView {
 					(writable(options.order) || writable(options.parent)) &&
 					Boolean(this.mutations.property),
 				allowTaskCreate: canAddTask,
-				onTasksChange: (tasks) => void writer.onTasksChange(tasks),
-				onDependencyCreate: (change) => writer.onDependencyCreate(change),
-				onDependencyDelete: (change) => writer.onDependencyDelete(change),
-				onTaskMove: (change) => writer.onTaskMove(change),
-				onTaskCreate: (draft) => void writer.onTaskCreate(draft),
+				onTasksChange: (tasks) => {
+					if (!this.currentOptions?.tracking.conflict) void writer.onTasksChange(tasks);
+				},
+				onDependencyCreate: (change) =>
+					!this.currentOptions?.mixedDependencies &&
+					!this.currentOptions?.tracking.conflict &&
+					writer.onDependencyCreate(change),
+				onDependencyDelete: (change) =>
+					!this.currentOptions?.mixedDependencies &&
+					!this.currentOptions?.tracking.conflict &&
+					writer.onDependencyDelete(change),
+				onTaskMove: (change) =>
+					!this.currentOptions?.tracking.conflict && writer.onTaskMove(change),
+				onTaskCreate: (draft) => {
+					if (!this.currentOptions?.tracking.conflict) void writer.onTaskCreate(draft);
+				},
 			},
 		};
 		this.lastModel = model;
 		this.chart.update(model);
+		if (tracking.enabled && options.showTooltip)
+			this.clearHover = mountScheduleHover(
+				this.containerEl,
+				mapped.schedules,
+				tracking.comparison,
+				taskNames,
+				new Map(
+					chartTasks.map((task) => [
+						task.id,
+						task.dependencies
+							?.map((dep) => dep.type + " · " + (taskNames.get(dep.targetId) ?? dep.targetId))
+							.join(", ") ?? "",
+					]),
+				),
+			);
+		if (tracking.enabled)
+			this.clearTracks = mountScheduleTracks(this.containerEl, mapped.schedules, {
+				...tracking,
+				showProgress: options.showProgress,
+				showForecast: dual && tracking.showForecast,
+			});
+		const { actualStart, actualEnd } = tracking;
+		if (
+			dual &&
+			editable &&
+			tracking.editActual &&
+			!tracking.cutoff &&
+			this.mutations.date &&
+			actualStart &&
+			actualEnd &&
+			actualStart !== actualEnd &&
+			[actualStart, actualEnd].every(
+				(key) =>
+					key.startsWith("note.") &&
+					![
+						tracking.baselineStart,
+						tracking.baselineEnd,
+						tracking.forecastEnd,
+						tracking.milestoneProperty,
+						options.dependsOnSS,
+						options.dependsOnFF,
+						options.dependsOnSF,
+					].includes(key) &&
+					!["datetime", "date-time"].includes(
+						PropertyTypeService.getObsidianPropertyType(key, this.app) ?? "",
+					),
+			)
+		) {
+			const phases = new Set(chartTasks.map((task) => task.parentId));
+			const allowed = new Map(
+				[...mapped.schedules].filter(([id, input]) => !phases.has(id) && !input.milestone),
+			);
+			this.clearGestures = mountActualGestures(this.containerEl, allowed, (id, start, end) => {
+				if (this.currentOptions === options && allowed.has(id))
+					void writer.onActualRange(id, actualStart, start, actualEnd, end);
+			});
+		}
 		if (this.activeScale === null) this.activeScale = options.scale;
 		else if (this.activeScale !== options.scale) {
 			this.activeScale = options.scale;
@@ -564,7 +684,14 @@ export class BasesGanttView extends BasesView {
 			entries,
 			order: visibleProperties,
 			groupKeys,
-			config: { ...options },
+			config: {
+				...options,
+				tracking: JSON.stringify(options.tracking),
+				minute:
+					options.tracking.enabled && !options.tracking.cutoff
+						? Math.floor(Date.now() / 60000)
+						: undefined,
+			},
 		};
 	}
 
@@ -686,6 +813,13 @@ export class BasesGanttView extends BasesView {
 	}
 
 	onunload(): void {
+		if (this.refreshTimer !== undefined) this.runtime.win.clearTimeout(this.refreshTimer);
+		this.clearGestures?.();
+		this.clearGestures = undefined;
+		this.clearTracks?.();
+		this.clearHover?.();
+		if (this.currentOptions)
+			scheduleLegend(this.legend, { ...this.currentOptions.tracking, enabled: false }, () => {});
 		this.runtime.dispose();
 		this.containerEl.removeClass("unimian-gantt");
 		this.containerEl.replaceChildren();

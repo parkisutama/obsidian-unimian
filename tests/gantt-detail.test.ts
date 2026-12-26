@@ -240,3 +240,25 @@ describe("Gantt detail panel: derived blocking", () => {
 		expect(h.host.querySelector(".unimian-gantt-detail__link")?.textContent).toBe("Before");
 	});
 });
+
+it("shows both schedule references without adding editable fields", () => {
+	const { host } = mount(task(), {
+		schedule: {
+			input: {
+				baselineStart: "2026-01-05",
+				baselineEnd: "2026-01-14",
+				plannedStart: "2026-01-07",
+				plannedEnd: "2026-01-16",
+				actualStart: "2026-01-08",
+				actualEnd: "2026-01-15",
+				cutoff: "2026-01-16",
+			},
+			comparison: "both",
+		},
+	});
+	const report = host.querySelector('[aria-label="Schedule tracking"]');
+	expect(report?.textContent).toContain("Baseline");
+	expect(report?.textContent).toContain("Current plan");
+	expect(report?.textContent).toContain("+3d");
+	expect(report?.querySelector("input")).toBeNull();
+});

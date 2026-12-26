@@ -920,3 +920,25 @@ describe("Gantt schedule write-back (GBETA-011)", () => {
 		);
 	});
 });
+
+it("serializes actual ranges with plan edits and protects the plan and malformed dates", async () => {
+	const h = harness();
+	const save = (a: string, b: string, key = "note.actual_start") =>
+		h.writer.onActualRange("Tasks/A.md", key, a, "note.actual_end", b);
+	await Promise.all([save("2026-11-02", "2026-11-05"), save("2026-11-03", "2026-11-06")]);
+	expect(h.date.updateRange).toHaveBeenLastCalledWith(
+		"Tasks/A.md",
+		"note.actual_start",
+		"2026-11-03",
+		"note.actual_end",
+		"2026-11-06",
+	);
+	await save("2026-11-04", "2026-11-03");
+	await save("2026-11-02", "2026-11-03", "note.start");
+	await save("2026-11-02", "2026-11-03", "note.actual_end");
+	await save("2026-02-30", "2026-03-04");
+	expect(h.date.updateRange).toHaveBeenCalledTimes(2);
+	expect(h.gate.begin).toHaveBeenCalledTimes(2);
+	expect(h.gate.end).toHaveBeenCalledTimes(2);
+	expect(h.property.setProperty).not.toHaveBeenCalled();
+});

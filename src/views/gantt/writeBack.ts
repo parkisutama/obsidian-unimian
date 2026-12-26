@@ -269,6 +269,47 @@ export class GanttWriteBack {
 		}
 	}
 
+	/** Actual dates use the same ordered queue but never enter plan diffing or cascade. */
+	onActualRange(
+		path: string,
+		startKey: string,
+		start: string,
+		endKey: string,
+		end: string,
+	): Promise<void> {
+		const dates = this.options.mutations.date;
+		const protectedIds = [
+			this.properties.start?.id,
+			this.properties.end?.id,
+			this.properties.progress,
+			this.properties.dependsOn,
+		];
+		if (
+			!dates ||
+			!this.baselineById().has(path) ||
+			path.startsWith(SYNTHETIC_PHASE_PREFIX) ||
+			startKey === endKey ||
+			[startKey, endKey].some((key) => !key.startsWith("note.") || protectedIds.includes(key)) ||
+			start > end ||
+			[start, end].some(
+				(value) => value.length !== 10 || readGanttDate(value, "date", "start") !== value,
+			)
+		) {
+			this.options.notice("Cannot write this actual date range.");
+			return Promise.resolve();
+		}
+		this.options.gate?.begin();
+		const job = this.queue
+			.then(async () => {
+				const result = await dates.updateRange(path, startKey, start, endKey, end);
+				if (!result.ok) this.options.notice(result.message);
+			})
+			.catch(() => this.options.notice("Could not save actual dates."))
+			.finally(() => this.options.gate?.end());
+		this.queue = job;
+		return job;
+	}
+
 	/**
 	 * Gestures are applied strictly in order, each diffed against the state the previous one left
 	 * behind. A failed gesture voids every gesture queued before its revert, because the chart is

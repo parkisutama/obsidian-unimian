@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Parkis Utama
 
 import type { BasesAllOptions, BasesPropertyId, BasesViewConfig, TFile } from "obsidian";
+import * as obsidian from "obsidian";
 import { ViewConfigReader } from "../../platform/bases/ViewConfigReader";
 
 export const GANTT_SCALES = ["day", "week", "month", "quarter", "year"] as const;
@@ -21,7 +22,56 @@ export function readCollapsedIds(value: unknown): string[] {
 	}
 }
 
+function trackingProperties(r: ViewConfigReader) {
+	return {
+		baselineStart: r.getPropertyId("ganttBaselineStart"),
+		baselineEnd: r.getPropertyId("ganttBaselineEnd"),
+		actualStart: r.getPropertyId("ganttActualStart"),
+		actualEnd: r.getPropertyId("ganttActualEnd"),
+		forecastEnd: r.getPropertyId("ganttForecastEnd"),
+		milestoneProperty: r.getPropertyId("ganttMilestoneProperty"),
+	};
+}
+
+function readTracking(r: ViewConfigReader) {
+	const fields = trackingProperties(r);
+	const enabled = r.getBoolean("ganttTracking", false);
+	const protectedIds = Object.values(fields).filter((id) => id !== null);
+	const writable = ["Start", "End", "Progress", "DependencyFS", "Parent", "Order"].map((key) =>
+		r.getPropertyId("gantt" + key),
+	);
+	const conflict = enabled && protectedIds.some((id) => writable.includes(id));
+	const baseline = fields.baselineStart && fields.baselineEnd;
+	const plan = r.getPropertyId("ganttStart") && r.getPropertyId("ganttEnd");
+	const fallback = baseline ? (plan ? "both" : "baseline") : "plan";
+	const language = r.getEnum("ganttTrackingLanguage", ["auto", "en", "id"] as const, "auto");
+	const indonesian =
+		language === "id" ||
+		(enabled &&
+			language === "auto" &&
+			"getLanguage" in obsidian &&
+			obsidian.getLanguage() === "id");
+	return {
+		...fields,
+		indonesian,
+		milestoneValue: r.getOptionalString("ganttMilestoneValue")?.trim() || undefined,
+		enabled,
+		conflict,
+		comparison: r.getEnum("ganttComparison", ["both", "baseline", "plan"] as const, fallback),
+		cutoff: r.getOptionalString("ganttCutoff")?.trim() || undefined,
+		showBaseline: r.getBoolean("ganttShowBaseline", true),
+		showActual: r.getBoolean("ganttShowActual", true),
+		editActual: r.getBoolean("ganttEditActual", false),
+		showLegend: r.getBoolean("ganttShowLegend", false),
+		showPerformance: r.getBoolean("ganttShowPerformance", true),
+		showForecast: r.getBoolean("ganttShowForecast", true),
+	};
+}
+
+export type GanttTracking = ReturnType<typeof readTracking>;
+
 export interface GanttOptions {
+	tracking: GanttTracking;
 	start: BasesPropertyId | null;
 	end: BasesPropertyId | null;
 	label: BasesPropertyId | null;
@@ -30,6 +80,10 @@ export interface GanttOptions {
 	progress: BasesPropertyId | null;
 	colorBy: BasesPropertyId | null;
 	dependsOn: BasesPropertyId | null;
+	dependsOnSS: BasesPropertyId | null;
+	dependsOnFF: BasesPropertyId | null;
+	dependsOnSF: BasesPropertyId | null;
+	mixedDependencies: boolean;
 	scale: GanttScale;
 	showNonWorkingDays: boolean;
 	workingWeekdays: string;
@@ -64,7 +118,13 @@ export interface GanttOptions {
 
 export function readGanttOptions(config: BasesViewConfig): GanttOptions {
 	const r = new ViewConfigReader(config);
+	const tracking = readTracking(r);
+	const dependsOnSS = r.getPropertyId("ganttDependencySS");
+	const dependsOnFF = r.getPropertyId("ganttDependencyFF");
+	const dependsOnSF = r.getPropertyId("ganttDependencySF");
+	const mixedDependencies = Boolean(dependsOnSS || dependsOnFF || dependsOnSF);
 	return {
+		tracking,
 		start: r.getPropertyId("ganttStart"),
 		end: r.getPropertyId("ganttEnd"),
 		label: r.getPropertyId("ganttLabel"),
@@ -72,6 +132,10 @@ export function readGanttOptions(config: BasesViewConfig): GanttOptions {
 		order: r.getPropertyId("ganttOrder"),
 		progress: r.getPropertyId("ganttProgress"),
 		colorBy: r.getPropertyId("ganttColorBy"),
+		dependsOnSS,
+		dependsOnFF,
+		dependsOnSF,
+		mixedDependencies,
 		dependsOn: r.getPropertyId("ganttDependencyFS"),
 		scale: r.getEnum("ganttScale", GANTT_SCALES, "month"),
 		showNonWorkingDays: r.getBoolean("ganttShowNonWorkingDays", true),
@@ -89,15 +153,17 @@ export function readGanttOptions(config: BasesViewConfig): GanttOptions {
 		showProgress: r.getBoolean("ganttShowProgress", true),
 		showTooltip: r.getBoolean("ganttShowTooltip", true),
 		rowHeight: Math.max(28, Math.min(80, r.getNumber("ganttRowHeight", 40))),
-		readOnly: r.getBoolean("ganttReadOnly", true),
+		readOnly: tracking.conflict || r.getBoolean("ganttReadOnly", true),
 		allowMove: r.getBoolean("ganttAllowMove", true),
 		allowResize: r.getBoolean("ganttAllowResize", true),
-		allowProgress: r.getBoolean("ganttAllowProgress", true),
-		allowLinkCreate: r.getBoolean("ganttAllowLinkCreate", true),
-		allowLinkDelete: r.getBoolean("ganttAllowLinkDelete", true),
+		allowProgress: r.getBoolean("ganttAllowProgress", !tracking.enabled),
+		allowLinkCreate: !mixedDependencies && r.getBoolean("ganttAllowLinkCreate", true),
+		allowLinkDelete: !mixedDependencies && r.getBoolean("ganttAllowLinkDelete", true),
 		allowReorder: r.getBoolean("ganttAllowReorder", true),
 		allowTaskCreate: r.getBoolean("ganttAllowTaskCreate", true),
-		dependencyShift: r.getEnum("ganttDependencyShift", GANTT_DEPENDENCY_SHIFTS, "none"),
+		dependencyShift: mixedDependencies
+			? "none"
+			: r.getEnum("ganttDependencyShift", GANTT_DEPENDENCY_SHIFTS, "none"),
 		writePhaseDates: r.getBoolean("ganttWritePhaseDates", false),
 		templatePath: r.getOptionalString("ganttTemplatePath") ?? "",
 		targetFolder: r.getOptionalString("ganttTargetFolder") ?? "",
@@ -119,7 +185,7 @@ const toggle = (key: string, displayName: string, value: boolean) => ({
 	default: value,
 });
 
-export function getGanttViewOptions(_config: BasesViewConfig): BasesAllOptions[] {
+export function getGanttViewOptions(config: BasesViewConfig): BasesAllOptions[] {
 	return [
 		{
 			type: "group",
@@ -133,6 +199,56 @@ export function getGanttViewOptions(_config: BasesViewConfig): BasesAllOptions[]
 				property("ganttProgress", "Progress"),
 				property("ganttColorBy", "Color by"),
 				property("ganttDependencyFS", "Depends on"),
+				property("ganttDependencySS", "Start to start (display only)"),
+				property("ganttDependencyFF", "Finish to finish (display only)"),
+				property("ganttDependencySF", "Start to finish (display only)"),
+			],
+		},
+		{
+			type: "group",
+			displayName: "Schedule tracking",
+			items: [
+				toggle("ganttTracking", "Enable schedule tracking", false),
+				property("ganttBaselineStart", "Baseline start"),
+				property("ganttBaselineEnd", "Baseline end"),
+				property("ganttActualStart", "Actual start"),
+				property("ganttActualEnd", "Actual end"),
+				property("ganttForecastEnd", "Forecast end"),
+				property("ganttMilestoneProperty", "Milestone property"),
+				{
+					type: "text",
+					key: "ganttMilestoneValue",
+					displayName: "Milestone value",
+					default: "",
+					placeholder: "Exact value",
+				},
+				{
+					type: "dropdown",
+					key: "ganttTrackingLanguage",
+					displayName: "Tracking language",
+					default: "auto",
+					options: { auto: "Automatic", en: "English", id: "Bahasa Indonesia" },
+				},
+				{
+					type: "dropdown",
+					key: "ganttComparison",
+					displayName: "Compare against",
+					default: "auto",
+					options: { auto: "Automatic", both: "Both", baseline: "Baseline", plan: "Current plan" },
+				},
+				{
+					type: "text",
+					key: "ganttCutoff",
+					displayName: "Status date",
+					default: "",
+					placeholder: "YYYY-MM-DD or YYYY-MM-DDTHH:mm",
+				},
+				toggle("ganttShowBaseline", "Show baseline", true),
+				toggle("ganttShowActual", "Show actual work", true),
+				toggle("ganttShowForecast", "Show forecast", true),
+				toggle("ganttEditActual", "Edit actual dates", false),
+				toggle("ganttShowLegend", "Show legend", false),
+				toggle("ganttShowPerformance", "Show performance", true),
 			],
 		},
 		{
@@ -204,7 +320,7 @@ export function getGanttViewOptions(_config: BasesViewConfig): BasesAllOptions[]
 				toggle("ganttReadOnly", "Read only", true),
 				toggle("ganttAllowMove", "Move bars", true),
 				toggle("ganttAllowResize", "Resize bars", true),
-				toggle("ganttAllowProgress", "Edit progress", true),
+				toggle("ganttAllowProgress", "Edit progress", config.get?.("ganttTracking") !== true),
 				toggle("ganttAllowLinkCreate", "Draw dependencies", true),
 				toggle("ganttAllowLinkDelete", "Delete dependencies", true),
 				toggle("ganttAllowReorder", "Reorder rows", true),
@@ -269,6 +385,19 @@ export function ganttRequestedProperties(
 				options.progress,
 				options.colorBy,
 				options.dependsOn,
+				options.dependsOnSS,
+				options.dependsOnFF,
+				options.dependsOnSF,
+				...(options.tracking.enabled
+					? [
+							options.tracking.baselineStart,
+							options.tracking.baselineEnd,
+							options.tracking.actualStart,
+							options.tracking.actualEnd,
+							options.tracking.forecastEnd,
+							options.tracking.milestoneProperty,
+						]
+					: []),
 				...visibleProperties,
 			].filter((id): id is BasesPropertyId => id !== null),
 		),

@@ -1,5 +1,89 @@
 # Current handoff
 
+## 2026-12-26 — Gantt design discussion, decisions recorded
+
+Ubuntu, main at `883ad6b7ba17b5be6d94cae15ca509bcca7f0bf4` plus prior uncommitted work.
+Recorded maintainer decisions on health markers, inspector scope and milestones in the
+[inspector discussion](../../tasks/gantt/inspector-discussion.md), and on typed links, critical
+path and guarded shifts in the [dependency plan](../../tasks/gantt/dependency-task-logic.md).
+Documentation only. No fetch, tests, lint, build, deployment or commit in this turn.
+The maintainer approved three delivery packages. Drafted the design for package 1 in
+[schedule health](../specs/gantt-schedule-health.md).
+The maintainer approved that design. Drafted designs for packages 2 and 3, plans for all three packages
+and a [roadmap](../../tasks/gantt/packages/roadmap.md) with the task order, then cross-reviewed them.
+Existing defect found by review: with a shift policy on, a phase with stale stored dates can shift its
+successors after any edit. P1-T5 fixes it. Until then, keep automatic shifts off.
+The maintainer approved the package 2 and 3 designs in principle, authorized P0 on branch
+`feat/gantt-packages` without `skills/`, and chose OpenCode agents on a free DeepSeek model for coding.
+P0 gate in a no-network sandbox: type checking, ESLint, Biome and Markdown lint on repository files,
+781/781 tests in 63 files, production build, artifact checks and conformance 20/20 passed.
+Next owner: Ubuntu integrator for wave 1.
+
+## 2026-12-26 — Documentation-only discussion
+
+Ubuntu, main at `883ad6b7ba17b5be6d94cae15ca509bcca7f0bf4` plus prior local work.
+Added the README property guide and [inspector discussion](../../tasks/gantt/inspector-discussion.md).
+Fetch and fast-forward check found main current. No code, build, deployment or vault changes.
+Next owner: maintainer for design discussion. Implementation remains deferred.
+
+## 2026-12-26 — Direct actual editing experiment
+
+Ubuntu main, source HEAD `883ad6b7ba17b5be6d94cae15ca509bcca7f0bf4` plus uncommitted changes.
+Current and next owner: Ubuntu integrator. Authorized isolated simulation and local deployment.
+No release, push or commit. See [interaction checklist](../../tasks/gantt/plan-vs-actual.md).
+
+- Fetch and fast-forward check passed. Removed comparison tree, made legend optional, added
+  per-task hover and outcome labels, opt-in actual gestures, progress and typed edge display.
+- Isolated tsc, Biome, ESLint and focused rumdl passed. Vitest with configLoader runner and four
+  workers passed 781/781 across 63 files. Production esbuild, artifact verification, conformance
+  (20/20), git diff whitespace and deployed byte comparisons passed.
+- Linux Desktop spot checks in simulation verified eight links, hover, actual movement and
+  progress round trips. Restored the two test values. Additional date gestures tested in happy-dom.
+  Windows, mobile, mixed edge editing and mixed cascade remain outside this checkpoint.
+
+## 2026-12-26 — Plan versus actual
+
+Ubuntu, main, source HEAD `883ad6b7ba17b5be6d94cae15ca509bcca7f0bf4` plus local changes.
+Current and next owner: Ubuntu integrator. [Plan](../../tasks/gantt/plan-vs-actual.md).
+User authorized deployment and scoped changes to two live view configurations. No commit or push.
+Kept project dates and automatic scheduling settings unchanged.
+
+- Fetched and checked fast-forward. Ran isolated tsc, Biome, ESLint, focused rumdl, Vitest
+  (769/769 across 62 files), production esbuild, artifact verification and conformance (20/20).
+  Fixed the documentation spacing warning. Verified deployed bytes against dist and reloaded.
+- Linux Desktop 1.16.2 spot checks covered separate bars, deadline prompts, baseline equality,
+  signed comparison consistency with the variance table and caption placement during scrolling.
+  Existing tabs retained the older chart instance after plugin reload. Reopening refreshed it.
+- Remaining native checks include scale changes, pane resizing, hierarchy toggles, live date
+  editing and Windows. Record a feature commit before a Windows handoff.
+
+## 2026-12-26 — Gantt tracking and dependency upgrade
+
+Branch `main`, Ubuntu. Source HEAD `883ad6b7ba17b5be6d94cae15ca509bcca7f0bf4` plus uncommitted
+changes. Evidence applies to this working tree only. No tested feature commit yet.
+Current and next owner: Ubuntu integrator. User authorized parallel implementation and the
+Gantt dependency update. No commit, push, release or native acceptance performed.
+
+- Read handoff, checked status and HEAD, fetched origin and fast-forward checked main (up to date).
+  Preserved user-supplied skills. See [tracking plan](../../tasks/gantt/schedule-tracking.md)
+  and [upgrade](../../tasks/gantt/upgrade-1.7.0.md).
+- Provisioned with `pnpm add @jaeungkim/gantt-chart@1.7.0 --save-exact --ignore-scripts --ignore-pnpmfile`
+  using pnpm 12.10.1. Adapted tooltip dates and row sizing, added tracking and guarded aliases.
+- Node 26.14.0 in isolated bubblewrap, network disabled, read-only source, temporary output.
+  `tsc --noEmit`, Biome on src/tests/package.json, ESLint on src/manifest/LICENSE and focused rumdl
+  passed. `vitest run --configLoader runner --maxWorkers=4` passed 754 tests in 62 files including
+  write-back and the real chart with 2,000 tasks. Production esbuild and artifact verification
+  passed in scratch storage. Conformance passed 20/20 using a temporary Git directory with the
+  original read-only index. Initial missing-index failure resolved. No coverage run.
+- Follow-up production build on the same working tree passed `node esbuild.config.mjs production` and `node scripts/verify-build-artifacts.mjs` in isolation. Copied the three verified files to local `dist/` and confirmed byte equality with `cmp`. No vault deployment.
+- Deployed the verified working-tree build with deployToVault to the configured Unimian folder. All three destination files matched dist byte for byte. No native reload verified. Next owner is Ubuntu for the [dependency probe](../../tasks/gantt/dependency-task-logic.md). Typed dependencies are planned only.
+- Before native acceptance, record an exact feature commit. Check theme, popout, keyboard, row
+  sizing and scrolling in Obsidian. Upstream removed keyboard and ARIA features. Initial fit
+  uses the plan. With the task list hidden, horizontally unmounted bars may lose overlays.
+  See [tracking acceptance cases](../specs/gantt-schedule-tracking.md).
+
+## Previous remediation handoff
+
 Date: 2026-11-16.
 Branch: `fix/repository-remediation`.
 State: Checkpoints A and B complete; T01-T07 integrated and verified; T08 is next.
