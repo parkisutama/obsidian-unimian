@@ -10,6 +10,8 @@ import type {
 import type { ComponentChild, VNode } from "preact";
 import { render as renderPreact } from "preact/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as criticalPath from "../src/core/gantt/criticalPath";
+import * as linkCoverage from "../src/core/gantt/linkCoverage";
 import type { GrantedMutations } from "../src/platform/mutations/grants";
 import {
 	BASES_GANTT_VIEW_ID,
@@ -176,6 +178,173 @@ afterEach(() => {
 });
 
 describe("Gantt skeleton (GBETA-004)", () => {
+	it("calculates critical path only while enabled and toggles its class without disturbing dependency classes", () => {
+		const analyze = vi.spyOn(criticalPath, "analyzeCriticalPath");
+		const coverage = vi.spyOn(linkCoverage, "buildLinkCoverage");
+		const harness = mount(
+			{
+				ganttEnd: "note.end",
+				ganttDependencyFS: "note.depends",
+				ganttCriticalPath: false,
+				ganttTracking: true,
+				ganttActualEnd: "note.actual_end",
+			},
+			{},
+			{
+				"note.start": new DateValue("2026-01-01"),
+				"note.end": new DateValue("2026-01-01"),
+			},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-01"),
+						"note.end": new DateValue("2026-01-01"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const readB = () =>
+			(lastProps(harness).tasks as Array<Record<string, unknown>>).find(
+				(task) => task.id === "B.md",
+			)!;
+		const readInspector = () => {
+			const host = document.createElement("div");
+			renderPreact(
+				(lastProps(harness).renderDetail as (value: GanttDetailRenderProps) => ComponentChild)({
+					task: readB() as never,
+					scale: "month",
+					update: vi.fn(),
+					close: vi.fn(),
+				}),
+				host,
+			);
+			return host.textContent ?? "";
+		};
+		expect(analyze).not.toHaveBeenCalled();
+		expect(coverage).not.toHaveBeenCalled();
+		expect(readB().className).toContain("unimian-gantt-conflict");
+		expect(readB().className).toContain("unimian-gantt-blocked");
+		const initialInspector = readInspector();
+		expect(initialInspector).not.toContain("Critical path (in this view)");
+
+		harness.setConfig("ganttCriticalPath", true);
+		harness.view.onDataUpdated();
+		expect(analyze).toHaveBeenCalledOnce();
+		expect(coverage).toHaveBeenCalledOnce();
+		expect(readB().className).toContain("unimian-gantt-critical");
+		expect(readB().className).toContain("unimian-gantt-conflict");
+		expect(readB().className).toContain("unimian-gantt-blocked");
+		expect(readInspector()).toContain("Critical path (in this view)");
+
+		harness.setConfig("ganttCriticalPath", false);
+		harness.view.onDataUpdated();
+		expect(readB().className).not.toContain("unimian-gantt-critical");
+		expect(readB().className).toContain("unimian-gantt-conflict");
+		expect(readB().className).toContain("unimian-gantt-blocked");
+		expect(readInspector()).toBe(initialInspector);
+		harness.view.onunload();
+		analyze.mockRestore();
+		coverage.mockRestore();
+	});
+
+	it("keeps rolled-up phase dates and phase links out of the writer baseline", () => {
+		const mutations = {
+			date: { updateRange: vi.fn(), updateExactDate: vi.fn() },
+			property: { setProperty: vi.fn(), setProperties: vi.fn() },
+			dependency: { setDependencies: vi.fn() },
+		};
+		const harness = mount(
+			{
+				ganttEnd: "note.end",
+				ganttParent: "note.parent",
+				ganttDependencyFS: "note.depends",
+				ganttCriticalPath: true,
+				ganttWritePhaseDates: true,
+			},
+			mutations,
+			{
+				"note.start": new DateValue("2026-03-01"),
+				"note.end": new DateValue("2026-03-05"),
+			},
+			{},
+			[
+				{ path: "Phase.md", values: { "note.depends": new LinkValue("A") } },
+				{
+					path: "Stored phase.md",
+					values: {
+						"note.start": new DateValue("2026-03-01"),
+						"note.end": new DateValue("2026-03-31"),
+					},
+				},
+				{
+					path: "Child.md",
+					values: {
+						"note.start": new DateValue("2026-03-02"),
+						"note.end": new DateValue("2026-03-08"),
+						"note.parent": new LinkValue("Phase"),
+					},
+				},
+				{
+					path: "Stored child.md",
+					values: {
+						"note.start": new DateValue("2026-03-02"),
+						"note.end": new DateValue("2026-03-08"),
+						"note.parent": new LinkValue("Stored phase"),
+					},
+				},
+			],
+		);
+		const writer = (
+			harness.view as unknown as { writer: { tasks: Array<Record<string, unknown>> } }
+		).writer;
+		const chartPhase = (lastProps(harness).tasks as Array<Record<string, unknown>>).find(
+			(task) => task.id === "Phase.md",
+		)!;
+		expect(writer.tasks.find((task) => task.id === "Phase.md")).toMatchObject({
+			startDate: chartPhase.startDate,
+			endDate: chartPhase.endDate,
+		});
+		expect(writer.tasks.find((task) => task.id === "Phase.md")?.dependencies).toBeUndefined();
+		expect(chartPhase.dependencies).toBeUndefined();
+		expect(writer.tasks.find((task) => task.id === "Stored phase.md")).toMatchObject({
+			startDate: "2026-03-01",
+			endDate: "2026-04-01",
+		});
+		harness.refreshData();
+		harness.view.onDataUpdated();
+		harness.setConfig("ganttCriticalPath", false);
+		harness.view.onDataUpdated();
+		for (const spy of Object.values(mutations).flatMap((capability) => Object.values(capability)))
+			expect(spy).not.toHaveBeenCalled();
+		harness.view.onunload();
+	});
+
+	it("works with schedule tracking off", () => {
+		const harness = mount(
+			{ ganttDependencyFS: "note.depends", ganttCriticalPath: true },
+			{},
+			{},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const tasks = lastProps(harness).tasks as Array<Record<string, unknown>>;
+		expect(
+			tasks.every((task) => String(task.className ?? "").includes("unimian-gantt-critical")),
+		).toBe(true);
+		harness.view.onunload();
+	});
+
 	it("registers the permanent id and display name", () => {
 		const registration = createGanttViewRegistration({} as never);
 		expect(BASES_GANTT_VIEW_ID).toBe("unimian-gantt");

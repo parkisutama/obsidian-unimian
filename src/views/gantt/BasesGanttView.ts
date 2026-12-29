@@ -10,6 +10,11 @@ import type {
 } from "@jaeungkim/gantt-chart";
 import { BasesView, Notice, type QueryController, TFile } from "obsidian";
 import type { NormalizedValue } from "../../core/entries/NormalizedValue";
+import {
+	analyzeCriticalPath,
+	annotateCriticalPath,
+	type CriticalPathResult,
+} from "../../core/gantt/criticalPath";
 import { type GanttPropertyDateType, writeGanttDate } from "../../core/gantt/dates";
 import { toGanttWikiLink, wikiLinkText } from "../../core/gantt/dependencies";
 import {
@@ -17,12 +22,12 @@ import {
 	computeDependencyStatus,
 	dependencyStatusOf,
 } from "../../core/gantt/dependencyStatus";
-import { findMissingPredecessors } from "../../core/gantt/linkCoverage";
+import { buildLinkCoverage, findMissingPredecessors } from "../../core/gantt/linkCoverage";
 import { rollUpPhaseDates } from "../../core/gantt/phaseRollup";
 import { parseGanttProgress } from "../../core/gantt/progress";
 import { type ScheduleField, validateScheduleEdit } from "../../core/gantt/scheduleEvidence";
 import { withScheduleCutoff } from "../../core/gantt/scheduleTracking";
-import { buildTaskFacts } from "../../core/gantt/taskFacts";
+import { buildTaskFacts, type TaskFacts } from "../../core/gantt/taskFacts";
 import { resolvePrettyPropertiesColor } from "../../integrations/PrettyPropertiesAdapter";
 import type UnimianPlugin from "../../main";
 import {
@@ -215,6 +220,12 @@ export class BasesGanttView extends BasesView {
 		if (dual) options.rowHeight = Math.max(80, options.rowHeight);
 		this.currentOptions = options;
 		this.containerEl.style.setProperty("--gantt-row-height", `${options.rowHeight}px`);
+		if (options.criticalPath)
+			this.containerEl.style.setProperty(
+				"--unimian-gantt-critical-label",
+				JSON.stringify(scheduleText(options.tracking.indonesian).labels.criticalHeading),
+			);
+		else this.containerEl.style.removeProperty("--unimian-gantt-critical-label");
 		this.setTodayOffset(options.scale);
 		const visibleProperties = this.config.getOrder();
 
@@ -330,16 +341,46 @@ export class BasesGanttView extends BasesView {
 		const facts = buildTaskFacts(checkTasks, trackSchedules, progress, {
 			actualStartMapped: Boolean(tracking.enabled && tracking.actualStart),
 		});
+		const unscheduledIds = new Set(mapped.unscheduled.map((entry) => entry.path));
 		const missingPredecessors = findMissingPredecessors(
 			checkTasks,
-			new Set(mapped.unscheduled.map((entry) => entry.path)),
+			unscheduledIds,
 			mapped.unresolved,
 		);
 		const dependencyStatus = computeDependencyStatus(checkTasks, {
 			trackCompletion: Boolean(options.progress || (tracking.enabled && tracking.actualEnd)),
 			facts,
 		});
-		const chartTasks = annotateDependencyStatus(mapped.tasks, dependencyStatus);
+		let criticalPath: CriticalPathResult | null = null;
+		if (options.criticalPath) {
+			const isFinished = ([, fact]: [string, TaskFacts]) => fact.finished;
+			// Undated notes have no dates to compare, only evidence that they are finished.
+			const undatedFacts = buildTaskFacts(
+				[...mapped.undated.keys()].map((id) => ({
+					id,
+					name: id,
+					startDate: "1970-01-01",
+					endDate: "1970-01-02",
+					parentId: null,
+					sequence: "",
+				})),
+				trackSchedules,
+				progress,
+				{ actualStartMapped: false },
+			);
+			const coverage = buildLinkCoverage({
+				tasks: checkTasks,
+				unscheduledIds,
+				unresolved: mapped.unresolved,
+				undated: mapped.undated,
+				finishedIds: new Set([...facts, ...undatedFacts].filter(isFinished).map(([id]) => id)),
+			});
+			criticalPath = analyzeCriticalPath({ tasks: checkTasks, facts, coverage });
+		}
+		const chartTasks = annotateCriticalPath(
+			annotateDependencyStatus(mapped.tasks, dependencyStatus),
+			criticalPath,
+		);
 		const taskNames = new Map(chartTasks.map((task) => [task.id, task.name]));
 		const checkTaskById = new Map(checkTasks.map((task) => [task.id, task]));
 		const freshCycles = mapped.cycles.filter((path) => !this.reportedCycles.has(path));
@@ -615,6 +656,9 @@ export class BasesGanttView extends BasesView {
 				taskName: (id) => taskNames.get(id) ?? null,
 				dependencyInfo: (id) => {
 					const status = dependencyStatusOf(dependencyStatus, id);
+					const critical = criticalPath?.tasks.get(id);
+					const network = critical && criticalPath?.networks[critical.network];
+					const taskName = (taskId: string) => taskNames.get(taskId) ?? taskId;
 					return {
 						blocks: status.blocks.map((blockedId) => ({
 							id: blockedId,
@@ -628,6 +672,9 @@ export class BasesGanttView extends BasesView {
 						dependencies: checkTaskById.get(id)?.dependencies ?? [],
 						violations: status.violations,
 						missing: missingPredecessors.get(id) ?? [],
+						...(critical && network
+							? { critical: { task: critical, network, name: taskName } }
+							: {}),
 					};
 				},
 				onOpenNote: (path, event) => {

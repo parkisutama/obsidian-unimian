@@ -63,6 +63,13 @@ const services = {
 };
 
 describe("Bases to Gantt task mapping (GBETA-008)", () => {
+	it("defaults critical path display to off and exposes the layout option", () => {
+		expect(options().criticalPath).toBe(false);
+		expect(JSON.stringify(getGanttViewOptions({} as never))).toContain(
+			'"key":"ganttCriticalPath","displayName":"Show critical path","default":false',
+		);
+	});
+
 	it("defines every spec §3.6 option under Gantt-Beta-specific keys", () => {
 		const serialized = JSON.stringify(getGanttViewOptions({} as never));
 		for (const key of [

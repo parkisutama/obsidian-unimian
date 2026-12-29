@@ -101,6 +101,7 @@ export interface GanttOptions {
 	showDetail: boolean;
 	showProgress: boolean;
 	showTooltip: boolean;
+	criticalPath: boolean;
 	rowHeight: number;
 	readOnly: boolean;
 	allowMove: boolean;
@@ -196,6 +197,7 @@ export function readGanttOptions(config: BasesViewConfig): GanttOptions {
 		showDetail: r.getBoolean("ganttShowDetail", true),
 		showProgress: r.getBoolean("ganttShowProgress", true),
 		showTooltip: r.getBoolean("ganttShowTooltip", true),
+		criticalPath: r.getBoolean("ganttCriticalPath", false),
 		rowHeight: Math.max(28, Math.min(80, r.getNumber("ganttRowHeight", 40))),
 		readOnly: tracking.conflict || r.getBoolean("ganttReadOnly", true),
 		allowMove: r.getBoolean("ganttAllowMove", true),
@@ -353,6 +355,7 @@ export function getGanttViewOptions(config: BasesViewConfig): BasesAllOptions[] 
 				toggle("ganttShowDetail", "Detail panel", true),
 				toggle("ganttShowProgress", "Show progress", true),
 				toggle("ganttShowTooltip", "Tooltip", true),
+				toggle("ganttCriticalPath", "Show critical path", false),
 				{
 					type: "slider",
 					key: "ganttRowHeight",

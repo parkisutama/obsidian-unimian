@@ -3,7 +3,12 @@
 
 import type { DependencyType, Task } from "@jaeungkim/gantt-chart";
 import { describe, expect, it } from "vitest";
-import { analyzeCriticalPath, type CriticalPathInput } from "../src/core/gantt/criticalPath";
+import {
+	analyzeCriticalPath,
+	annotateCriticalPath,
+	CRITICAL_CLASS,
+	type CriticalPathInput,
+} from "../src/core/gantt/criticalPath";
 import type { LinkCoverage, TaskFacts } from "../src/core/gantt/taskFacts";
 
 const DAY = 86_400_000;
@@ -75,6 +80,35 @@ const project = [
 const deadline = { Tenggat: fact({ kind: "deadline" }) };
 
 describe("Gantt critical path", () => {
+	it("adds and removes only the critical path class", () => {
+		const tasks = [
+			{ ...t("Konstruksi", 11, 20), className: "unimian-gantt-conflict unimian-gantt-blocked" },
+			{
+				...t("Izin", 6, 8, [], { dependencies: fs("Konstruksi") }),
+				className: "unimian-gantt-milestone",
+			},
+		];
+		const result = {
+			tasks: new Map([
+				["Konstruksi", { network: 0, state: "critical" as const }],
+				["Izin", { network: 0, state: "float" as const }],
+			]),
+			networks: [],
+		};
+		const annotated = annotateCriticalPath(tasks, result);
+		expect(annotated.find((task) => task.id === "Konstruksi")?.className).toContain(CRITICAL_CLASS);
+		expect(annotated.find((task) => task.id === "Konstruksi")?.className).toContain(
+			"unimian-gantt-conflict unimian-gantt-blocked",
+		);
+		expect(annotated.find((task) => task.id === "Izin")).toBe(tasks[1]);
+		const cleared = annotateCriticalPath(annotated, null);
+		expect(cleared.some((task) => task.className?.includes(CRITICAL_CLASS))).toBe(false);
+		expect(cleared.find((task) => task.id === "Konstruksi")?.className).toBe(
+			"unimian-gantt-conflict unimian-gantt-blocked",
+		);
+		expect(cleared.find((task) => task.id === "Izin")?.className).toBe("unimian-gantt-milestone");
+	});
+
 	it("matches the specified project", () => {
 		const { tasks, networks } = run(project, deadline);
 		const read = (id: string) => [days(tasks.get(id)!.float!), days(tasks.get(id)!.reserve!.value)];

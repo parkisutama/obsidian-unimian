@@ -170,6 +170,11 @@
 	outline-offset: -3px;
 }
 
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone.unimian-gantt-critical::after {
+	outline: 3px solid var(--text-normal);
+	outline-offset: -3px;
+}
+
 .unimian-gantt .gantt-task-bar.unimian-gantt-milestone.unimian-gantt-conflict::after {
 	outline: 2px solid var(--text-error);
 	outline-offset: -3px;
@@ -403,12 +408,39 @@
 	flex: none;
 }
 
+.unimian-gantt-detail__critical {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-1);
+	padding-block-end: var(--size-4-2);
+}
+
+.unimian-gantt-detail__critical-row {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+}
+
+/* No float left. Conflicts come later so their outline wins. */
+.unimian-gantt-chart .unimian-gantt-critical .gantt-task-bar,
+.unimian-gantt-chart .gantt-task-bar.unimian-gantt-critical:not(.unimian-gantt-milestone) {
+	outline: 3px solid var(--text-normal);
+	outline-offset: 1px;
+}
+
 /* Derived from Depends on: a bar that starts before a predecessor finishes, or waits on an
    unfinished one. The class lands on both the bar and its task-list row. */
 .unimian-gantt-chart .unimian-gantt-conflict .gantt-task-bar,
 .unimian-gantt-chart .gantt-task-bar.unimian-gantt-conflict:not(.unimian-gantt-milestone) {
 	outline: 2px solid var(--text-error);
 	outline-offset: 1px;
+}
+
+.unimian-gantt .unimian-gantt-critical .gantt-task-name::before,
+.unimian-gantt .gantt-task-bar.unimian-gantt-critical .gantt-task-name::before {
+	content: var(--unimian-gantt-critical-label);
+	margin-inline-end: 0.4em;
+	font-weight: 700;
 }
 
 .unimian-gantt-chart .unimian-gantt-blocked .gantt-task-bar,

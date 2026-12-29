@@ -58,6 +58,7 @@ export const GANTT_OPTION_KEYS = [
 	"ganttShowDetail",
 	"ganttShowProgress",
 	"ganttShowTooltip",
+	"ganttCriticalPath",
 	"ganttRowHeight",
 	"ganttReadOnly",
 	"ganttAllowMove",

@@ -5,6 +5,7 @@
 import type { GanttDetailRenderProps, Task } from "@jaeungkim/gantt-chart";
 import { render } from "preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CriticalNetwork } from "../src/core/gantt/criticalPath";
 import { type GanttDetailPanelOptions, renderGanttDetail } from "../src/views/gantt/detailPanel";
 import { formatShift, scheduleText } from "../src/views/gantt/scheduleText";
 
@@ -82,11 +83,26 @@ function mount(taskValue: Task, overrides: Partial<GanttDetailPanelOptions> = {}
 afterEach(() => document.body.replaceChildren());
 
 describe("Gantt dependency text", () => {
+	it("localizes critical path labels without pluralizing Indonesian counts", () => {
+		expect(scheduleText(false).labels.criticalHeading).toBe("Critical");
+		expect(scheduleText(true).labels.criticalHeading).toBe("Kritis");
+		expect(scheduleText(false).criticalFloat("22 Mar")).toBe("Float to 22 Mar");
+		expect(scheduleText(true).criticalFloat("22 Mar")).toBe("Kelonggaran ke 22 Mar");
+		expect(scheduleText(false).criticalPushed(5 * 86_400_000)).toBe(
+			"Pushed 5 days by earlier work",
+		);
+		expect(scheduleText(true).criticalPushed(5 * 86_400_000)).toBe(
+			"Didorong 5 hari oleh pekerjaan sebelumnya",
+		);
+	});
+
 	it.each([
 		[86_400_000, false, "1 day"],
 		[172_800_000, false, "2 days"],
 		[61_200_000, false, "17 h"],
 		[5_400_000, false, "1 h 30 min"],
+		[-5_400_000, false, "−1 h 30 min"],
+		[-86_400_000, true, "−1 hari"],
 		[172_800_000, true, "2 hari"],
 		[61_200_000, true, "17 jam"],
 		[5_400_000, true, "1 jam 30 mnt"],
@@ -794,6 +810,235 @@ describe("Gantt detail inspector layout (P1-T7)", () => {
 });
 
 describe("Gantt detail panel: derived blocking", () => {
+	it("shows float, signed reserve, push, and the critical heading in the inspector", () => {
+		const h = mount(task({ startDate: "2026-03-20", endDate: "2026-03-23" }), {
+			dependencyInfo: () =>
+				info({
+					critical: {
+						task: {
+							network: 0,
+							state: "critical",
+							float: 0,
+							push: 5 * 86_400_000,
+							reserve: { deadlineId: "Deadline.md", value: -2 * 86_400_000 },
+						},
+						network: {
+							taskIds: ["Task.md"],
+							finish: Date.UTC(2026, 2, 23),
+							incomplete: [],
+							outdated: [],
+							outOfSequence: [],
+						},
+						name: (id) => (id === "Deadline.md" ? "Tenggat" : id),
+					},
+				}),
+		});
+		const section = h.host.querySelector(".unimian-gantt-detail__dependencies")!;
+		expect(section.textContent).toContain("Critical path (in this view)");
+		expect(section.textContent).toContain("Float to 22 Mar");
+		expect(section.textContent).toContain("0 days");
+		expect(section.textContent).toContain("Reserve to Tenggat");
+		expect(section.textContent).toContain("−2 days");
+		expect(section.textContent).toContain("Pushed 5 days by earlier work");
+		expect(h.host.querySelector("summary")?.textContent).toContain("Critical");
+	});
+
+	it("shows every incomplete reason without any numeric float, reserve, or push", () => {
+		const reasons = [
+			{ kind: "cycle", taskIds: ["Task.md"] },
+			{ kind: "phase-link", taskId: "Task.md", predecessorId: "Before.md", type: "SS" },
+			{ kind: "missing", taskId: "Task.md", target: "Hidden.md", reason: "hidden" },
+			{ kind: "undated-successor", taskId: "Task.md", target: "Later.md" },
+			{ kind: "undated-child", taskId: "Task.md", target: "Child.md" },
+			{ kind: "unreadable-date", taskId: "Task.md" },
+		] as CriticalNetwork["incomplete"];
+		const h = mount(task(), {
+			dependencyInfo: () =>
+				info({
+					critical: {
+						task: { network: 0, state: "incomplete", push: 5 * 86_400_000 },
+						network: {
+							taskIds: ["Task.md"],
+							incomplete: reasons,
+							outdated: [],
+							outOfSequence: [],
+						},
+						name: (id) => id,
+					},
+				}),
+		});
+		const section = h.host.querySelector(".unimian-gantt-detail__dependencies")!;
+		for (const reason of [
+			"cycle: Task",
+			"phase link cannot be measured: SS Before → Task",
+			"missing predecessor: Hidden · outside this view",
+			"successor without dates: Later",
+			"phase task without dates: Child",
+			"unreadable date: Task",
+		])
+			expect(section.textContent).toContain(reason);
+		expect(section.textContent).not.toContain("days");
+		expect(section.textContent).not.toContain("Reserve to");
+	});
+
+	it("shows an out-of-sequence link without numbers and names passed dates", () => {
+		const h = mount(task(), {
+			dependencyInfo: () =>
+				info({
+					critical: {
+						task: { network: 0, state: "out-of-sequence" },
+						network: {
+							taskIds: ["Task.md", "Later.md"],
+							incomplete: [],
+							outdated: ["Later.md"],
+							outOfSequence: [{ predecessorId: "Task.md", successorId: "Later.md", type: "FS" }],
+						},
+						name: (id) => (id === "Later.md" ? "Later work" : "Task"),
+					},
+				}),
+			taskName: (id) => (id === "Later.md" ? "Later work" : null),
+		});
+		const section = h.host.querySelector(".unimian-gantt-detail__dependencies")!;
+		expect(section.textContent).toContain("Out of sequence: FS Task → Later work");
+		expect(section.textContent).toContain("Some dates have passed: Later work");
+		expect(section.textContent).not.toContain("Float to");
+		expect(section.textContent).not.toContain("Reserve to");
+	});
+
+	it("keeps outdated network values and names every outdated task", () => {
+		const h = mount(task(), {
+			dependencyInfo: () =>
+				info({
+					critical: {
+						task: {
+							network: 0,
+							state: "float",
+							float: 2 * 86_400_000,
+							reserve: { deadlineId: "D.md", value: 3 * 86_400_000 },
+						},
+						network: {
+							taskIds: ["Task.md", "Late.md"],
+							finish: Date.UTC(2026, 2, 23),
+							incomplete: [],
+							outdated: ["Late.md"],
+							outOfSequence: [],
+						},
+						name: (id) => (id === "Late.md" ? "Late work" : "Deadline"),
+					},
+				}),
+		});
+		const section = h.host.querySelector(".unimian-gantt-detail__dependencies")!;
+		expect(section.textContent).toContain("Some dates have passed: Late work");
+		expect(section.textContent).toContain("2 days");
+		expect(section.textContent).toContain("3 days");
+	});
+
+	it("localizes critical labels and keeps Indonesian singular units", () => {
+		const h = mount(task({ startDate: "2026-03-20T09:00", endDate: "2026-03-22T00:00" }), {
+			schedule: { input: { indonesian: true }, comparison: "both" },
+			dependencyInfo: () =>
+				info({
+					critical: {
+						task: {
+							network: 0,
+							state: "critical",
+							float: 0,
+							reserve: { deadlineId: "D.md", value: 0 },
+						},
+						network: {
+							taskIds: ["Task.md"],
+							finish: Date.UTC(2026, 2, 22),
+							incomplete: [],
+							outdated: [],
+							outOfSequence: [],
+						},
+						name: () => "Tenggat",
+					},
+				}),
+		});
+		const section = h.host.querySelector(".unimian-gantt-detail__dependencies")!;
+		expect(
+			[...h.host.querySelectorAll("summary")].find((node) =>
+				node.textContent?.includes("Dependensi"),
+			)?.textContent,
+		).toContain("Kritis");
+		expect(section.textContent).toContain("0 hari");
+	});
+
+	it("reads the network finish by its own precision and explains work before a broken link", () => {
+		const network = {
+			taskIds: ["Task.md", "Next.md", "Later.md"],
+			finish: Date.UTC(2026, 2, 23, 17, 30),
+			incomplete: [],
+			outdated: [],
+			outOfSequence: [{ predecessorId: "Next.md", successorId: "Later.md", type: "FS" as const }],
+		};
+		const text = (critical: NonNullable<DependencyInfo["critical"]>["task"]) =>
+			mount(task({ endDate: "2026-03-11" }), {
+				dependencyInfo: () => info({ critical: { task: critical, network, name: (id) => id } }),
+			}).host.textContent;
+		expect(text({ network: 0, state: "float", float: 86_400_000 })).toContain(
+			"Float to 23 Mar, 17:30",
+		);
+		expect(text({ network: 0, state: "out-of-sequence" })).toContain(
+			"Out of sequence: FS Next → Later",
+		);
+		expect(text({ network: 0, state: "finished" })).not.toContain("Critical path");
+	});
+
+	it("formats a timed network finish with its time", () => {
+		const h = mount(task({ startDate: "2026-03-20T09:00", endDate: "2026-03-22T17:30" }), {
+			dependencyInfo: () =>
+				info({
+					critical: {
+						task: { network: 0, state: "critical", float: 0 },
+						network: {
+							taskIds: ["Task.md"],
+							finish: Date.UTC(2026, 2, 23, 17, 30),
+							incomplete: [],
+							outdated: [],
+							outOfSequence: [],
+						},
+						name: (id) => id,
+					},
+				}),
+		});
+		expect(h.host.textContent).toContain("Float to 23 Mar, 17:30");
+	});
+
+	it("omits the critical path block for tasks outside every dependency network", () => {
+		const h = mount(task({ dependencies: [] }), {
+			dependencyInfo: () => info(),
+		});
+		expect(h.host.textContent).not.toContain("Critical path (in this view)");
+	});
+
+	it("shows only a deadline reserve for a single-task network", () => {
+		const h = mount(task(), {
+			dependencyInfo: () =>
+				info({
+					critical: {
+						task: {
+							network: 0,
+							state: "single",
+							reserve: { deadlineId: "D.md", value: 0 },
+						},
+						network: {
+							taskIds: ["Task.md"],
+							incomplete: [],
+							outdated: [],
+							outOfSequence: [],
+						},
+						name: () => "Deadline",
+					},
+				}),
+		});
+		const section = h.host.querySelector(".unimian-gantt-detail__dependencies")!;
+		expect(section.textContent).toContain("Reserve to Deadline");
+		expect(section.textContent).toContain("0 days");
+		expect(section.textContent).not.toContain("Float to");
+	});
+
 	it("shows each typed predecessor result and counts conflicts by row", () => {
 		const h = mount(
 			task({

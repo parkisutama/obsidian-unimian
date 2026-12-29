@@ -46,6 +46,8 @@ export interface CriticalPathResult {
 	networks: readonly CriticalNetwork[];
 }
 
+export const CRITICAL_CLASS = "unimian-gantt-critical";
+
 const DAY = 86_400_000;
 
 interface Node {
@@ -673,4 +675,17 @@ export function analyzeCriticalPath(input: CriticalPathInput): CriticalPathResul
 			);
 	}
 	return { tasks: output, networks: resultNetworks };
+}
+
+export function annotateCriticalPath(tasks: Task[], result: CriticalPathResult | null): Task[] {
+	return tasks.map((task) => {
+		const tokens = (task.className ?? "")
+			.split(/\s+/)
+			.filter((token) => token && token !== CRITICAL_CLASS);
+		if (result?.tasks.get(task.id)?.state === "critical") tokens.push(CRITICAL_CLASS);
+		const className = tokens.join(" ");
+		if ((task.className ?? "") === className) return task;
+		const { className: _previous, ...rest } = task;
+		return className ? { ...rest, className } : rest;
+	});
 }

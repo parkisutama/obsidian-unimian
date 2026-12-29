@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Parkis Utama
 
 import type { DependencyType } from "@jaeungkim/gantt-chart";
+import type { IncompleteReason } from "../../core/gantt/criticalPath";
 import type {
 	ScheduleEditError,
 	ScheduleField,
@@ -47,7 +48,9 @@ export type ScheduleLabel =
 	| "close"
 	| "openNote"
 	| "localTime"
-	| "milestoneNoShift";
+	| "milestoneNoShift"
+	| "criticalHeading"
+	| "criticalPath";
 
 export type ScheduleEditReason =
 	| "read-only"
@@ -68,6 +71,12 @@ export interface ScheduleText {
 	dependencyViolation(type: DependencyType, shortfall: number): string;
 	dependencyMissing(reason: MissingReason): string;
 	dependencySatisfied: string;
+	criticalFloat(date: string): string;
+	criticalReserve(name: string): string;
+	criticalPushed(milliseconds: number): string;
+	criticalReason(reason: IncompleteReason, name: (id: string) => string): string;
+	criticalOutOfSequence(type: DependencyType, predecessor: string, successor: string): string;
+	criticalOutdated(names: readonly string[]): string;
 	durationHelp(dateOnly: boolean): string;
 	line(line: ReportLine): string;
 	variance(value: number, unit: "day" | "minute", signed?: boolean): string;
@@ -91,7 +100,41 @@ const HEALTH: Readonly<Record<HealthState, string>> = {
 	upcoming: "Upcoming",
 };
 
+const MISSING: Record<Language, Readonly<Record<MissingReason, string>>> = {
+	en: {
+		hidden: "outside this view",
+		unscheduled: "no planned start",
+		unresolved: "unresolved link",
+	},
+	id: {
+		hidden: "di luar tampilan ini",
+		unscheduled: "belum dijadwalkan",
+		unresolved: "tautan tidak ditemukan",
+	},
+};
+
+/** Why a network has no critical path figures. */
+const INCOMPLETE: Record<Language, Readonly<Record<IncompleteReason["kind"], string>>> = {
+	en: {
+		cycle: "Incomplete · cycle",
+		"phase-link": "Incomplete · phase link cannot be measured",
+		missing: "Incomplete · missing predecessor",
+		"undated-successor": "Incomplete · successor without dates",
+		"undated-child": "Incomplete · phase task without dates",
+		"unreadable-date": "Incomplete · unreadable date",
+	},
+	id: {
+		cycle: "Tidak lengkap · hubungan melingkar",
+		"phase-link": "Tidak lengkap · hubungan fase tidak bisa diukur",
+		missing: "Tidak lengkap · pendahulu tidak tersedia",
+		"undated-successor": "Tidak lengkap · penerus tanpa tanggal",
+		"undated-child": "Tidak lengkap · pekerjaan fase tanpa tanggal",
+		"unreadable-date": "Tidak lengkap · tanggal tidak terbaca",
+	},
+};
+
 export function formatShift(milliseconds: number, indonesian: boolean): string {
+	if (milliseconds < 0) return `−${formatShift(-milliseconds, indonesian)}`;
 	const day = 86_400_000;
 	const hour = 3_600_000;
 	const minute = 60_000;
@@ -152,6 +195,8 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		openNote: "Open note",
 		localTime: "Local time",
 		milestoneNoShift: "Successors will not shift when this finish changes.",
+		criticalHeading: "Critical",
+		criticalPath: "Critical path (in this view)",
 	},
 	id: {
 		scheduleTracking: "Pelacakan jadwal",
@@ -187,6 +232,8 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		openNote: "Buka catatan",
 		localTime: "Waktu lokal",
 		milestoneNoShift: "Penerus tidak akan bergeser saat tanggal selesai ini diubah.",
+		criticalHeading: "Kritis",
+		criticalPath: "Jalur kritis (di tampilan ini)",
 	},
 };
 
@@ -449,18 +496,33 @@ export function scheduleText(indonesian: boolean): ScheduleText {
 				: `${localizedAction} ${shift} too early`;
 		},
 		dependencyMissing: (reason) =>
-			indonesian
-				? reason === "hidden"
-					? "Tidak diperiksa · di luar tampilan ini"
-					: reason === "unscheduled"
-						? "Tidak diperiksa · belum dijadwalkan"
-						: "Tidak diperiksa · tautan tidak ditemukan"
-				: reason === "hidden"
-					? "Not checked · outside this view"
-					: reason === "unscheduled"
-						? "Not checked · no planned start"
-						: "Not checked · unresolved link",
+			`${indonesian ? "Tidak diperiksa" : "Not checked"} · ${MISSING[language][reason]}`,
 		dependencySatisfied: indonesian ? "Terpenuhi" : "Satisfied",
+		criticalFloat: (date) => (indonesian ? `Kelonggaran ke ${date}` : `Float to ${date}`),
+		criticalReserve: (name) => (indonesian ? `Cadangan ke ${name}` : `Reserve to ${name}`),
+		criticalPushed: (milliseconds) =>
+			indonesian
+				? `Didorong ${formatShift(milliseconds, true)} oleh pekerjaan sebelumnya`
+				: `Pushed ${formatShift(milliseconds, false)} by earlier work`,
+		criticalReason: (reason, name) => {
+			const title = INCOMPLETE[language][reason.kind];
+			switch (reason.kind) {
+				case "cycle":
+					return `${title}: ${reason.taskIds.map(name).join(", ")}`;
+				case "phase-link":
+					return `${title}: ${reason.type} ${name(reason.predecessorId)} → ${name(reason.taskId)}`;
+				case "missing":
+					return `${title}: ${name(reason.target)} · ${MISSING[language][reason.reason]}`;
+				case "unreadable-date":
+					return `${title}: ${name(reason.taskId)}`;
+				default:
+					return `${title}: ${name(reason.target)}`;
+			}
+		},
+		criticalOutOfSequence: (type, predecessor, successor) =>
+			`${indonesian ? "Di luar urutan" : "Out of sequence"}: ${type} ${predecessor} → ${successor}`,
+		criticalOutdated: (names) =>
+			`${indonesian ? "Beberapa tanggal telah lewat" : "Some dates have passed"}: ${names.join(", ")}`,
 		durationHelp: (dateOnly) =>
 			indonesian
 				? dateOnly
