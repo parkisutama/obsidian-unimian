@@ -381,13 +381,18 @@ export function mountScheduleTracks(
 			container.querySelector(".gantt-scroll-container")?.getBoundingClientRect().left ??
 			bounds.left;
 		for (const track of Array.from(
-			container.querySelectorAll<HTMLElement>(".unimian-schedule-track.narrow"),
+			container.querySelectorAll<HTMLElement>(
+				`.unimian-schedule-track.narrow, .gantt-secondary-bar.${actualLaneClass}`,
+			),
 		)) {
 			const rect = track.getBoundingClientRect();
 			if (rect.right < left || rect.left > bounds.right) continue;
-			const width = track.querySelector<HTMLElement>(".unimian-track-label")?.offsetWidth ?? 0;
-			track.classList.toggle(
-				"label-before",
+			const width =
+				track.querySelector<HTMLElement>(".unimian-track-label, .gantt-secondary-caption")
+					?.offsetWidth ?? 0;
+			// An attribute, because the chart rewrites the class of its own bars.
+			track.toggleAttribute(
+				"data-label-before",
 				(track.classList.contains("open") && rect.left - left >= width) ||
 					(rect.right + width > bounds.right && rect.left - left > bounds.right - rect.right),
 			);

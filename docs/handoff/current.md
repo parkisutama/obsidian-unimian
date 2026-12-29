@@ -4,14 +4,12 @@
 
 Ubuntu, branch `feat/gantt-packages`. Nothing pushed or deployed.
 
-- Merged 19 of 27 tasks: all of package 1, P2-T1 to T5, P3-T1, T2, T4 and T5. The fork integration
+- Merged 20 of 27 tasks: all of package 1, P2-T1 to T6, P3-T1, T2, T4 and T5. The fork integration
   below is committed as `00d4bf2` and P2-T2 as `75510c4`: 1063/1063 tests in 74 files.
 - Reviewed and held in worktrees until package 2 is complete: P3-T3a (`sub-d6d000e422a0`) and P3-T6
   (`sub-f909402800ab`, built on T3a). Both predate the fork, so retest them when merging.
-- In progress: P2-T6. Do not deploy before it merges, because the inspector cannot yet explain
-  SS, FF and SF conflicts.
-- Open question for the maintainer: the fork writes the actual caption inside the bar, where it is
-  cut off. The health specification places it beside the bar.
+- In progress: P2-T7. Keep automatic shifts off until P3-T7 adds the confirmation.
+- The maintainer approved moving the fork's actual caption beside the bar. P2-T6 merged as `3bb56d4`.
 - Native Obsidian checks still open: both themes with a red and a green category, narrow pane,
   popout, keyboard only, all scales, scrolling, phase drag with a finish-only milestone, milestone
   diamonds at coarse zoom and after horizontal scrolling, with and without a stored start, and note

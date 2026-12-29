@@ -134,6 +134,26 @@ it("flags missing actuals on overdue plans except for milestones", () => {
 	milestone.dispose();
 });
 
+it("keeps the chart's own actual caption beside its bar at the viewport edge", () => {
+	const { host, dispose } = mount(
+		`${grid}<div class="gantt-secondary-bar unimian-native-actual health-red">
+			<span class="gantt-secondary-caption">Late finish</span>
+		</div>`,
+	);
+	const bar = host.querySelector<HTMLElement>(".gantt-secondary-bar")!;
+	const caption = bar.querySelector<HTMLElement>(".gantt-secondary-caption")!;
+	host.getBoundingClientRect = () => new DOMRect(0, 0, 600, 200);
+	bar.getBoundingClientRect = () => new DOMRect(520, 0, 50, 20);
+	Object.defineProperty(caption, "offsetWidth", { value: 160 });
+	host.dispatchEvent(new Event("scroll"));
+	bar.className = "gantt-secondary-bar unimian-native-actual health-red dragging";
+	expect(bar.hasAttribute("data-label-before")).toBe(true);
+	bar.getBoundingClientRect = () => new DOMRect(100, 0, 50, 20);
+	host.dispatchEvent(new Event("scroll"));
+	expect(bar.hasAttribute("data-label-before")).toBe(false);
+	dispose();
+});
+
 it("moves the caption left near the viewport edge and back after scrolling", () => {
 	const { host, dispose } = mount(grid, { ...input, actualEnd: "2026-01-02" });
 	const track = host.querySelector<HTMLElement>(".actual")!;
@@ -142,10 +162,10 @@ it("moves the caption left near the viewport edge and back after scrolling", () 
 	track.getBoundingClientRect = () => new DOMRect(520, 0, 50, 20);
 	Object.defineProperty(caption, "offsetWidth", { value: 160 });
 	host.dispatchEvent(new Event("scroll"));
-	expect(track.classList.contains("label-before")).toBe(true);
+	expect(track.hasAttribute("data-label-before")).toBe(true);
 	track.getBoundingClientRect = () => new DOMRect(100, 0, 50, 20);
 	host.dispatchEvent(new Event("scroll"));
-	expect(track.classList.contains("label-before")).toBe(false);
+	expect(track.hasAttribute("data-label-before")).toBe(false);
 	dispose();
 });
 

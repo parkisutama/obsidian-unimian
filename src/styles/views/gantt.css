@@ -699,7 +699,21 @@
 	outline: 2px solid var(--interactive-accent);
 }
 
-.unimian-gantt .unimian-schedule-track.narrow.label-before .unimian-track-label {
+/* The chart writes this caption inside its bar, where a short bar would cut it off. */
+.unimian-gantt .unimian-native-actual .gantt-secondary-caption {
+	position: absolute;
+	left: 100%;
+	overflow: visible;
+	padding-inline: 6px;
+	background: var(--background-primary);
+}
+
+.unimian-gantt .unimian-native-actual .gantt-secondary-caption:empty {
+	display: none;
+}
+
+.unimian-gantt .unimian-schedule-track.narrow[data-label-before] .unimian-track-label,
+.unimian-gantt .unimian-native-actual[data-label-before] .gantt-secondary-caption {
 	left: auto;
 	right: 100%;
 }
