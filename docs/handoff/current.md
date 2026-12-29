@@ -6,14 +6,17 @@ Ubuntu, branch `feat/gantt-packages`. Nothing pushed. Build of `10e4805` deploye
 desktop vault with their approval for native checks. The previous build is backed up in that vault's
 configuration folder.
 
-- Merged 23 of 27 tasks: packages 1 and 2, P3-T1, T2, T3a, T4 and T5. The fork integration below is
-  committed as `00d4bf2`.
-- Package 2 code and docs are complete at `e914169`; P3-T3a followed as `4d9c5ae`. At `4d9c5ae`:
-  1125/1125 tests in 74 files, production build, artifact verification and conformance (20/20) passed.
-  Neither is deployed, and native acceptance of package 2 (analysis specification §7) is not performed.
-- Held: P3-T6 (`sub-f909402800ab`, built on T3a). It predates the fork, so retest it. Merge it directly
-  before P3-T7, because alone it pauses automatic shifts.
-- In progress: P3-T3b (`sub-9eb5dc51d7ac`). Keep automatic shifts off until P3-T7 adds the confirmation.
+- Merged 24 of 27 tasks: packages 1 and 2, P3-T1, T2, T3a, T3b, T4 and T5. The fork integration below
+  is committed as `00d4bf2`, package 2 is complete at `e914169`, and P3-T3b is `f894d23`.
+- At `f894d23`: 1152/1152 tests in 74 files, production build, artifact verification and conformance
+  (20/20) passed. Nothing after `10e4805` is deployed, and native acceptance of package 2 and relation
+  editing is not performed.
+- P3-T3b routes FS links through `changeLink` in every view, not only mixed ones, because a drawn FS
+  line could restore a link removed moments earlier. The writer's `onDependencyCreate` and
+  `onDependencyDelete` are therefore unused by the view. Remove them after P3-T6 lands.
+- Held: P3-T6 (`sub-f909402800ab`). Its patch applies to `f894d23` and passes there with the fork
+  (1180/1180). Merge it directly before P3-T7, because alone it pauses automatic shifts.
+- In progress: P3-T7 (`sub-714b744b1bb3`, built on T6). Keep automatic shifts off until it lands.
 - The maintainer approved moving the fork's actual caption beside the bar. P2-T6 merged as `3bb56d4`.
 - Native Obsidian checks still open: both themes with a red and a green category, narrow pane,
   popout, keyboard only, all scales, scrolling, phase drag with a finish-only milestone, milestone
