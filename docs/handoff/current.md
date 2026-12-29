@@ -1,19 +1,19 @@
 # Current handoff
 
-## 2026-12-29 — Gantt package 1 code complete
+## 2026-12-29 — Gantt packages 1 and 2 code complete
 
 Ubuntu, branch `feat/gantt-packages`. Nothing pushed. Build of `10e4805` deployed to the maintainer's
 desktop vault with their approval for native checks. The previous build is backed up in that vault's
 configuration folder.
 
-- Merged 21 of 27 tasks: all of package 1, P2-T1 to T7, P3-T1, T2, T4 and T5. The fork integration
-  below is committed as `00d4bf2` and P2-T2 as `75510c4`: 1063/1063 tests in 74 files.
-- Reviewed and held in worktrees until package 2 is complete: P3-T3a (`sub-d6d000e422a0`) and P3-T6
-  (`sub-f909402800ab`, built on T3a). Both predate the fork, so retest them when merging.
-- P2-T7 merged as `4be6305`: 1109/1109 tests in 74 files, production build, artifact verification and
-  conformance (20/20) passed. This build is not deployed.
-- In progress: P2-T8 (`sub-d71db5ac440a`) and, for development only, P3-T3b (`sub-9eb5dc51d7ac`, built
-  on T3a). Keep automatic shifts off until P3-T7 adds the confirmation.
+- Merged 23 of 27 tasks: packages 1 and 2, P3-T1, T2, T3a, T4 and T5. The fork integration below is
+  committed as `00d4bf2`.
+- Package 2 code and docs are complete at `e914169`; P3-T3a followed as `4d9c5ae`. At `4d9c5ae`:
+  1125/1125 tests in 74 files, production build, artifact verification and conformance (20/20) passed.
+  Neither is deployed, and native acceptance of package 2 (analysis specification §7) is not performed.
+- Held: P3-T6 (`sub-f909402800ab`, built on T3a). It predates the fork, so retest it. Merge it directly
+  before P3-T7, because alone it pauses automatic shifts.
+- In progress: P3-T3b (`sub-9eb5dc51d7ac`). Keep automatic shifts off until P3-T7 adds the confirmation.
 - The maintainer approved moving the fork's actual caption beside the bar. P2-T6 merged as `3bb56d4`.
 - Native Obsidian checks still open: both themes with a red and a green category, narrow pane,
   popout, keyboard only, all scales, scrolling, phase drag with a finish-only milestone, milestone
