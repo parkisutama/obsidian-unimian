@@ -86,7 +86,7 @@ Verification: mutation-capability, note-template, and create-note-frontmatter te
 
 - [x] T08a: update shared engineering pins and policy in the workspace first, including lint/Node compatibility and explicit TS6 exception; preserve the quality bar. No changes to other plugin repos in this plan.
 - [x] T08b: adopt supported stable lint packages and public license-parser API; preserve manifest/license rules and typed linting. Sync approved conformance baseline.
-- [x] T08c: upgrade Vitest/coverage together and remaining small tools to refreshed stable; reconcile #26 and transitive advisories with evidence. Done on `feat/gantt-packages`; two moderate `minimatch` advisories remain inside `eslint-plugin-obsidianmd`.
+- [x] T08c: upgrade Vitest/coverage together and remaining small tools to refreshed stable; reconcile #26 and transitive advisories with evidence. Done on `feat/gantt-packages`; a scoped override clears the two `minimatch` advisories that no direct update could.
 
 Likely files by slice: workspace template/policy (outside this writable root); then `eslint.config.mjs`, `package.json`, lockfile, conformance file, workspace config as needed. Split further if more than five hand-edited files.
 Dependencies: T04, T07; T08b follows T08a, T08c follows T08b.

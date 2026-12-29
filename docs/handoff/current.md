@@ -14,13 +14,11 @@ configuration folder.
   Every link edit goes through `changeLink`; task arrays never write relations.
 - Dependencies are at the latest stable release the engineering standard allows. FullCalendar 7.2 needs
   Preact 11, so both moved together; `tests/gantt-chart-host.test.ts` mounts the real chart on it.
-- This branch replaces every open dependency pull request: #23, #27, #28, #29, #31, #32, #34 and #35.
-  Close them after it merges. #31 also added a `biome.json` that hid `biome.jsonc`; only its Markdown
-  setting was kept. `release-please-action` is one patch newer than in #34.
+- Merged to `main` as `957b701` (#36). The dependency pull requests it replaced are closed.
 - Held back by the shared standard, whose master copy is in the workspace repository: Biome 2.6.8,
   `@eslint/json` 2.1.1, `obsidian` 1.14.4, rumdl 0.3 and ESLint 9. TypeScript 7 is outside the
-  `typescript-eslint` peer range, and `@types/node` follows Node 24. Two moderate `minimatch`
-  advisories remain inside `eslint-plugin-obsidianmd`; no shipped package has one.
+  `typescript-eslint` peer range, and `@types/node` follows Node 24. A scoped
+  override in `pnpm-workspace.yaml` clears the last two `minimatch` advisories.
 - The chart fork is pinned to its newest commit, which builds on unreleased upstream work after 1.7.0.
 - Not performed: the native checks in [the checklist](../../tasks/gantt/native-acceptance.md).
 - The maintainer approved the `AGENTS.md` exception for the shift confirmation dialog, and deploying
