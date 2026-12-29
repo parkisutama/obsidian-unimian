@@ -53,11 +53,11 @@ SOFTWARE.
 ## FullCalendar
 
 - Source: <https://github.com/fullcalendar/fullcalendar>
-- Packages: `fullcalendar@7.1.0`, `@full-ui/headless-calendar@7.1.0`, `temporal-polyfill@1.0.5`, `temporal-utils@1.0.3`
+- Packages: `fullcalendar@7.2.0`, `@full-ui/headless-calendar@7.2.0`, `temporal-polyfill@1.0.9`, `temporal-utils@1.0.5`
 - License: MIT
 - Used for: Calendar view; JavaScript bundled in `main.js`, stylesheets (skeleton and classic theme) included in `styles.css`
 
-License for `fullcalendar@7.1.0`, `@full-ui/headless-calendar@7.1.0`:
+License for `fullcalendar@7.2.0`, `@full-ui/headless-calendar@7.2.0`:
 
 ```text
 MIT License
@@ -84,7 +84,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-License for `temporal-polyfill@1.0.5`, `temporal-utils@1.0.3`:
+License for `temporal-polyfill@1.0.9`, `temporal-utils@1.0.5`:
 
 ```text
 MIT License
@@ -113,7 +113,7 @@ SOFTWARE.
 ## Preact (dependency of FullCalendar; runtime for Gantt)
 
 - Source: <https://github.com/preactjs/preact>
-- Packages: `preact@10.29.8`
+- Packages: `preact@11.3.0`
 - License: MIT
 - Used for: Bundled in `main.js`
 

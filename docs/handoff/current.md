@@ -12,6 +12,14 @@ configuration folder.
   verification and conformance (20/20) passed. Nothing after `10e4805` is deployed.
 - Automatic shifts now always ask in two steps, also in FS-only views that used to shift silently.
   Every link edit goes through `changeLink`; task arrays never write relations.
+- Dependencies are at the latest stable release the engineering standard allows. FullCalendar 7.2 needs
+  Preact 11, so both moved together; `tests/gantt-chart-host.test.ts` mounts the real chart on it.
+  After the upgrade 1202/1202 tests, build, artifacts and conformance passed.
+- Held back: Biome, `@eslint/json`, `obsidian`, ESLint 10, `eslint-plugin-obsidianmd` 0.6 and rumdl 0.4
+  are fixed in the shared conformance file, whose master copy is in the workspace repository.
+  TypeScript 7 is outside the `typescript-eslint` peer range, and `@types/node` follows Node 24.
+  Two moderate `minimatch` advisories remain in lint tooling; no shipped package has one.
+- The chart fork is pinned to its newest commit, which builds on unreleased upstream work after 1.7.0.
 - Not performed: the native checks in [the checklist](../../tasks/gantt/native-acceptance.md).
 - Waiting for the maintainer: wording in `AGENTS.md` that allows the shift confirmation dialog, and
   approval to deploy the final build to the desktop vault.

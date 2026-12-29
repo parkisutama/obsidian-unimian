@@ -72,7 +72,7 @@ function mount(
 		renders.push(node);
 		container.replaceChildren();
 		if (node !== null && node !== undefined && node !== false) {
-			const ref = (node as VNode & { ref?: (value: GanttHandle | null) => void }).ref;
+			const ref = (node as VNode<{ ref?: (value: GanttHandle | null) => void }>).props.ref;
 			ref?.(handle);
 			const marker = document.createElement("div");
 			marker.dataset.preactTree = "mounted";
