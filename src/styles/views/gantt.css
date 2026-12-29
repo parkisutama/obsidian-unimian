@@ -106,18 +106,93 @@
 	border-radius: 6px;
 }
 
+/*
+ * The native bar stays as the milestone's drag, hit and dependency target, but only its diamond (::after)
+ * and lead-in line (::before) are visible. The library uses both for resize marks and hides them by state.
+ */
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone {
+	background: transparent;
+	box-shadow: none;
+	outline: none;
+}
+
+.unimian-gantt
+	.gantt-task-bar.unimian-gantt-milestone
+	:is(.gantt-progress-fill, .gantt-progress-label, .gantt-progress-handle) {
+	display: none;
+}
+
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone .gantt-task-name {
+	position: absolute;
+	left: calc(var(--unimian-milestone-x, 50%) + 12px);
+	flex: none;
+	max-width: 160px;
+	padding: 0;
+	color: var(--text-normal);
+}
+
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone::before {
+	display: none;
+	inset-inline: 0 auto;
+	width: var(--unimian-milestone-x, 50%);
+	height: 1px;
+	background: var(--text-muted);
+	opacity: 1;
+}
+
+.unimian-gantt [data-milestone-lead] > .gantt-task-bar.unimian-gantt-milestone::before {
+	display: block;
+}
+
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone::after {
+	inset-inline: var(--unimian-milestone-x, 50%) auto;
+	box-sizing: border-box;
+	width: 24px;
+	height: 24px;
+	/* The transparent border keeps a 24px target around the 14px diamond on narrow bars. */
+	border: 5px solid transparent;
+	border-radius: 6px;
+	background: var(--gantt-bar-color, var(--interactive-accent)) padding-box;
+	opacity: 1;
+	pointer-events: auto;
+	transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.unimian-gantt
+	.gantt-task-bar.unimian-gantt-milestone:is(
+		:hover,
+		:focus-visible,
+		.selected,
+		.link-valid,
+		.link-invalid
+	)::after {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: -3px;
+}
+
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone.unimian-gantt-critical::after {
+	outline: 3px solid var(--text-normal);
+	outline-offset: -3px;
+}
+
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone.unimian-gantt-conflict::after {
+	outline: 2px solid var(--text-error);
+	outline-offset: -3px;
+}
+
 .unimian-gantt-detail {
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-4-2);
+	container-type: inline-size;
 	color: var(--text-normal);
 }
 
-/* The close button sits alone on a row above the title, so it reads as the panel's, not the note's. */
-.unimian-gantt-detail__top {
+.unimian-gantt-detail__header {
 	display: flex;
-	justify-content: flex-end;
-	margin-block: calc(var(--size-4-1) * -1) calc(var(--size-2-2) * -1);
+	align-items: center;
+	gap: var(--size-2-2);
+	min-width: 0;
 }
 
 .unimian-gantt-detail__dependency {
@@ -153,6 +228,126 @@
 	flex: 0 0 auto;
 }
 
+.unimian-gantt-detail__open {
+	flex: 0 0 auto;
+}
+
+.unimian-gantt-detail__summary {
+	display: grid;
+	gap: var(--size-2-2);
+}
+
+.unimian-gantt-detail__health {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: var(--size-2-2);
+}
+
+.unimian-gantt-detail__status-date,
+.unimian-gantt-detail__prompt {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.unimian-gantt-detail__schedule-grid {
+	display: grid;
+	gap: var(--size-2-2);
+	font-variant-numeric: tabular-nums;
+}
+
+.unimian-gantt-detail__schedule-row {
+	display: grid;
+	grid-template-columns: minmax(5rem, 0.7fr) minmax(0, 1fr) minmax(0, 1fr);
+	align-items: center;
+	gap: var(--size-2-2);
+	min-width: 0;
+}
+
+.unimian-gantt-detail__schedule-heading,
+.unimian-gantt-detail__schedule-name {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.unimian-gantt-detail__schedule-row input {
+	min-width: 0;
+	width: 100%;
+}
+
+.unimian-gantt-detail__schedule-start,
+.unimian-gantt-detail__schedule-finish {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.unimian-gantt-detail__schedule-editor {
+	display: grid;
+	min-width: 0;
+	gap: var(--size-2-1);
+}
+
+.unimian-gantt-detail__schedule-reason,
+.unimian-gantt-detail__schedule-error {
+	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
+}
+
+.unimian-gantt-detail__schedule-reason {
+	color: var(--text-muted);
+}
+
+.unimian-gantt-detail__schedule-error {
+	color: var(--text-error);
+}
+
+.unimian-gantt-detail__prompt:is(button) {
+	width: fit-content;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	text-align: start;
+}
+
+.unimian-gantt-detail__prompt:is(button):hover {
+	background: transparent;
+	color: var(--text-normal);
+	text-decoration: underline;
+}
+
+.unimian-gantt-detail__lower details,
+.unimian-gantt-detail__properties {
+	padding-top: var(--size-4-2);
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.unimian-gantt-detail__lower summary,
+.unimian-gantt-detail__properties summary {
+	cursor: pointer;
+	font-weight: var(--font-semibold);
+}
+
+.unimian-gantt-detail__lower details > :not(summary) {
+	margin-top: var(--size-2-2);
+}
+
+@container (max-width: 25rem) {
+	.unimian-gantt-detail__schedule-row {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.unimian-gantt-detail__schedule-row > :first-child {
+		grid-column: 1 / -1;
+	}
+
+	/* A date with a time does not fit in half of a narrow panel. */
+	.unimian-gantt-detail__schedule-row:has(input[type="datetime-local"]) {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
 .unimian-gantt-detail__fields {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -167,7 +362,6 @@
 	min-width: 0;
 }
 
-.unimian-gantt-detail__field--wide,
 .unimian-gantt-detail__timezone {
 	grid-column: 1 / -1;
 }
@@ -214,12 +408,39 @@
 	flex: none;
 }
 
+.unimian-gantt-detail__critical {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-1);
+	padding-block-end: var(--size-4-2);
+}
+
+.unimian-gantt-detail__critical-row {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+}
+
+/* No float left. Conflicts come later so their outline wins. */
+.unimian-gantt-chart .unimian-gantt-critical .gantt-task-bar,
+.unimian-gantt-chart .gantt-task-bar.unimian-gantt-critical:not(.unimian-gantt-milestone) {
+	outline: 3px solid var(--text-normal);
+	outline-offset: 1px;
+}
+
 /* Derived from Depends on: a bar that starts before a predecessor finishes, or waits on an
    unfinished one. The class lands on both the bar and its task-list row. */
 .unimian-gantt-chart .unimian-gantt-conflict .gantt-task-bar,
-.unimian-gantt-chart .gantt-task-bar.unimian-gantt-conflict {
+.unimian-gantt-chart .gantt-task-bar.unimian-gantt-conflict:not(.unimian-gantt-milestone) {
 	outline: 2px solid var(--text-error);
 	outline-offset: 1px;
+}
+
+.unimian-gantt .unimian-gantt-critical .gantt-task-name::before,
+.unimian-gantt .gantt-task-bar.unimian-gantt-critical .gantt-task-name::before {
+	content: var(--unimian-gantt-critical-label);
+	margin-inline-end: 0.4em;
+	font-weight: 700;
 }
 
 .unimian-gantt-chart .unimian-gantt-blocked .gantt-task-bar,
@@ -287,4 +508,370 @@
 		var(--gantt-bar-color) 50%,
 		var(--gantt-bar-text-color)
 	) !important;
+}
+
+.unimian-gantt .unimian-schedule-legend {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--size-4-3);
+	padding: var(--size-2-2) var(--size-4-2);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.unimian-schedule-legend button[aria-pressed="true"] {
+	background: var(--background-modifier-active-hover);
+	color: var(--text-accent);
+}
+
+.unimian-schedule-legend span::before {
+	content: "";
+	display: inline-block;
+	width: 20px;
+	height: 9px;
+	margin-inline-end: 5px;
+	border-radius: 3px;
+	background: var(--text-muted);
+}
+
+.unimian-schedule-legend .actual::before,
+.unimian-gantt .unimian-schedule-track.actual {
+	background: var(--color-base-50);
+	color: var(--text-normal);
+}
+
+.unimian-schedule-legend .baseline::before,
+.unimian-schedule-legend .forecast::before {
+	height: 0;
+	border-top: 2px solid var(--text-muted);
+	vertical-align: middle;
+	background: transparent;
+}
+
+.unimian-schedule-legend .forecast::before {
+	border-top-style: dashed;
+}
+
+.unimian-gantt .unimian-schedule-track {
+	position: absolute;
+	pointer-events: none;
+	bottom: 3px;
+	height: 20px;
+	min-width: 6px;
+	box-sizing: border-box;
+	border-radius: 4px;
+	font-size: var(--font-ui-smaller);
+	line-height: 20px;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.unimian-gantt .unimian-schedule-track.baseline {
+	top: 22px;
+	height: 2px;
+	background: var(--text-muted);
+}
+
+/* The baseline shares the plan diamond's line; forecast and actual sit on the actual lane. */
+.unimian-gantt .unimian-schedule-track.milestone-link {
+	top: 50%;
+	height: 1px;
+	border-radius: 0;
+	background: var(--text-muted);
+}
+
+.unimian-gantt .unimian-schedule-track:is(.milestone-baseline, .milestone-forecast) {
+	width: 12px !important;
+	height: 12px;
+	transform: translate(-50%, 50%);
+}
+
+.unimian-gantt .unimian-schedule-track.milestone-baseline {
+	bottom: 50%;
+}
+
+.unimian-gantt .unimian-schedule-track.milestone-forecast {
+	bottom: 13px;
+	line-height: 12px;
+}
+
+/* Only the shape is rotated, so the caption beside it stays level. */
+.unimian-gantt .unimian-schedule-track:is(.milestone-baseline, .milestone-forecast)::before {
+	position: absolute;
+	inset: 0;
+	box-sizing: border-box;
+	border: 1px solid var(--text-muted);
+	border-radius: 1px;
+	background: var(--background-primary);
+	content: "";
+	transform: rotate(45deg);
+}
+
+.unimian-gantt .unimian-schedule-track.milestone-forecast::before {
+	border-style: dashed;
+}
+
+.unimian-gantt .unimian-schedule-track.milestone-actual {
+	width: 18px !important;
+	transform: translateX(-50%);
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+	text-align: center;
+}
+
+.unimian-gantt .unimian-schedule-track.open {
+	border-right: 3px double var(--background-primary);
+}
+
+.unimian-gantt .unimian-schedule-track.forecast {
+	bottom: 11px;
+	height: 2px;
+	border-top: 2px dashed var(--text-normal);
+}
+
+.unimian-gantt .unimian-schedule-track.forecast.marker {
+	height: 12px;
+	bottom: 7px;
+	background: var(--text-muted);
+}
+
+.unimian-gantt .unimian-schedule-track.missing {
+	color: var(--text-muted);
+}
+
+.unimian-gantt .unimian-schedule-track.stale,
+.unimian-gantt .unimian-schedule-track.overdue {
+	color: var(--text-muted);
+}
+
+.unimian-schedule-track .unimian-track-label {
+	display: inline-block;
+	padding-inline: 6px;
+	pointer-events: auto;
+}
+
+.unimian-schedule-track.narrow .unimian-track-label {
+	position: absolute;
+	left: 100%;
+	color: var(--text-normal);
+	background: var(--background-primary);
+}
+
+.unimian-health-shape {
+	margin-inline-end: 4px;
+}
+
+.unimian-health-shape[data-signal="green"] {
+	color: var(--text-success);
+}
+
+.unimian-health-shape[data-signal="amber"] {
+	color: var(--text-warning);
+}
+
+.unimian-health-shape[data-signal="red"] {
+	color: var(--text-error);
+}
+
+.unimian-health-shape[data-signal="neutral"] {
+	color: var(--text-muted);
+}
+
+.unimian-schedule-track:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: 1px;
+}
+
+.unimian-gantt:has(.unimian-schedule-hover) {
+	position: relative;
+}
+
+.unimian-gantt .unimian-schedule-hover {
+	position: absolute;
+	z-index: var(--layer-popover);
+	pointer-events: none;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-s);
+	border-radius: var(--radius-m);
+	padding: var(--size-4-3);
+	font-size: var(--font-ui-small);
+	white-space: pre-line;
+	max-width: min(95%, 26rem);
+	max-height: 95%;
+	overflow: hidden;
+}
+
+.unimian-schedule-hover::first-line {
+	font-weight: var(--font-semibold);
+}
+
+.unimian-gantt .unimian-schedule-report {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+	gap: var(--size-4-2);
+	padding-block: var(--size-4-2);
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+
+.unimian-gantt .unimian-schedule-track.stale.marker {
+	background: var(--text-muted);
+	top: 6px;
+}
+
+.unimian-schedule-track.stale .unimian-track-label {
+	color: var(--text-muted);
+	top: -4px;
+}
+
+.unimian-schedule-track:focus-visible .unimian-track-label {
+	outline: 2px solid var(--interactive-accent);
+}
+
+/* The chart writes this caption inside its bar, where a short bar would cut it off. */
+.unimian-gantt .unimian-native-actual .gantt-secondary-caption {
+	position: absolute;
+	left: 100%;
+	overflow: visible;
+	padding-inline: 6px;
+	background: var(--background-primary);
+}
+
+.unimian-gantt .unimian-native-actual .gantt-secondary-caption:empty {
+	display: none;
+}
+
+.unimian-gantt .unimian-schedule-track.narrow[data-label-before] .unimian-track-label,
+.unimian-gantt .unimian-native-actual[data-label-before] .gantt-secondary-caption {
+	left: auto;
+	right: 100%;
+}
+
+/* Actual work gestures occupy only the lower lane. */
+.unimian-gantt .unimian-actual-lane {
+	position: absolute;
+	inset: auto 0 3px;
+	height: 20px;
+	pointer-events: none;
+	user-select: none;
+}
+
+.unimian-gantt .unimian-actual-lane.is-empty,
+.unimian-gantt .unimian-actual-move {
+	pointer-events: auto;
+	touch-action: none;
+	cursor: crosshair;
+}
+
+.unimian-gantt .unimian-actual-lane button {
+	position: absolute;
+	bottom: 0;
+	transform: translateX(-100%);
+	height: 20px;
+	width: 20px;
+	padding: 0;
+	cursor: pointer;
+}
+
+.unimian-gantt .unimian-actual-move,
+.unimian-gantt .unimian-actual-preview {
+	position: absolute;
+	height: 100%;
+	min-width: 6px;
+	border-radius: 4px;
+	cursor: grab;
+}
+
+.unimian-gantt .unimian-actual-resize {
+	position: absolute;
+	height: 100%;
+	width: 8px;
+	cursor: ew-resize;
+}
+
+.unimian-gantt .unimian-actual-resize.start {
+	left: -4px;
+}
+
+.unimian-gantt .unimian-actual-resize.end {
+	right: -4px;
+}
+
+.unimian-gantt .unimian-actual-move:hover .unimian-actual-resize {
+	background: var(--text-on-accent);
+	opacity: 0.7;
+}
+
+.unimian-gantt .unimian-actual-preview {
+	pointer-events: none;
+	background: var(--color-base-50);
+	color: var(--text-normal);
+	outline: 2px solid var(--text-normal);
+	white-space: nowrap;
+	font-size: var(--font-ui-smaller);
+	line-height: 20px;
+}
+
+.unimian-gantt .unimian-actual-preview.is-invalid {
+	outline-color: var(--text-error);
+}
+
+.unimian-gantt .gantt-rows:has(.unimian-schedule-track) {
+	z-index: 1;
+}
+
+.unimian-gantt .unimian-actual-lane.is-empty:hover {
+	background: var(--background-modifier-hover);
+}
+
+.unimian-gantt .unimian-dependency-type {
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+}
+
+.unimian-gantt .unimian-gantt-detail__dependency-result {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.unimian-gantt .gantt-secondary-bar.unimian-native-actual {
+	background: var(--color-base-50);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	pointer-events: auto;
+}
+
+.unimian-gantt .unimian-native-actual.open {
+	border-right: 3px double var(--background-primary);
+}
+
+.unimian-native-actual:is(.health-green, .health-amber, .health-red, .health-neutral)
+	.gantt-secondary-caption::before {
+	display: inline-block;
+	margin-inline-end: 4px;
+}
+
+.unimian-native-actual.health-green .gantt-secondary-caption::before {
+	content: "●";
+	color: var(--text-success);
+}
+
+.unimian-native-actual.health-amber .gantt-secondary-caption::before {
+	content: "▲";
+	color: var(--text-warning);
+}
+
+.unimian-native-actual.health-red .gantt-secondary-caption::before {
+	content: "■";
+	color: var(--text-error);
+}
+
+.unimian-native-actual.health-neutral .gantt-secondary-caption::before {
+	content: "○";
+	color: var(--text-muted);
 }

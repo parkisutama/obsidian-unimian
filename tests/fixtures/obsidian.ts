@@ -251,9 +251,29 @@ export class PluginSettingTab {
 export class Setting {}
 
 export class Modal {
-	constructor(public app: unknown) {}
-	open(): void {}
-	close(): void {}
+	contentEl = document.createElement("div");
+	modalEl = document.createElement("div");
+	private opened = false;
+	constructor(public app: unknown) {
+		const closeButton = document.createElement("div");
+		closeButton.className = "modal-close-button";
+		closeButton.addEventListener("click", () => this.close());
+		this.modalEl.append(closeButton, this.contentEl);
+	}
+	open(): void {
+		if (this.opened) return;
+		this.opened = true;
+		document.body.appendChild(this.modalEl);
+		void this.onOpen();
+	}
+	close(): void {
+		if (!this.opened) return;
+		this.opened = false;
+		this.onClose();
+		this.modalEl.remove();
+	}
+	onOpen(): void | Promise<void> {}
+	onClose(): void {}
 }
 export class SuggestModal<T> extends Modal {
 	declare readonly suggestion?: T;

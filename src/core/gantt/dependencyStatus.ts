@@ -1,38 +1,56 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
-import type { Task } from "@jaeungkim/gantt-chart";
+import type { DependencyType, Task } from "@jaeungkim/gantt-chart";
+import { dateSpan, requiredShift } from "./dependencyRules";
+import type { TaskFacts } from "./taskFacts";
+
+export interface DependencyViolation {
+	type: DependencyType;
+	predecessorId: string;
+	shortfall: number;
+}
 
 /**
  * What the dependency graph says about one task. Everything here is derived from Depends on, so
  * "blocks" is never stored: it is the same relation read from the other side.
  */
 export interface DependencyStatus {
-	/** Tasks that depend on this one (this task blocks them). */
+	/** Tasks that depend on this one, by any link type (this task blocks them). */
 	blocks: string[];
-	/** Tasks this one depends on (finish-to-start predecessors that exist in the chart). */
+	/** Tasks this one depends on, by any link type that exists in the chart. */
 	dependsOn: string[];
-	/** Predecessors that have not reached 100% progress. Empty when completion is not tracked. */
+	/** Unfinished finish-to-start predecessors. Empty when completion is not tracked. */
 	incomplete: string[];
-	/** Predecessors that finish after this task starts, so the dates contradict the dependency. */
+	/** Unique predecessors named in a violation. */
 	conflicts: string[];
+	violations: DependencyViolation[];
 }
 
 export interface DependencyStatusOptions {
 	/** Only meaningful with a Progress property: without one, "complete" cannot be known. */
 	trackCompletion: boolean;
+	facts?: ReadonlyMap<string, TaskFacts>;
 }
 
 export const BLOCKED_CLASS = "unimian-gantt-blocked";
 export const CONFLICT_CLASS = "unimian-gantt-conflict";
 
-function chartTime(value: string): number {
-	return Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}Z`);
-}
+const EMPTY: DependencyStatus = {
+	blocks: [],
+	dependsOn: [],
+	incomplete: [],
+	conflicts: [],
+	violations: [],
+};
 
-const EMPTY: DependencyStatus = { blocks: [], dependsOn: [], incomplete: [], conflicts: [] };
+const isMilestone = (fact: TaskFacts | undefined): boolean =>
+	fact !== undefined && fact.kind !== "work";
 
-/** Finish-to-start only, matching what Gantt stores. Unknown or self predecessors are ignored. */
+const isFinished = (task: Task, fact: TaskFacts | undefined): boolean =>
+	fact ? fact.finished : (task.progress ?? 0) >= 100;
+
+/** Checks every link type. Unknown or self predecessors are ignored. */
 export function computeDependencyStatus(
 	tasks: readonly Task[],
 	options: DependencyStatusOptions,
@@ -42,26 +60,43 @@ export function computeDependencyStatus(
 	const of = (id: string): DependencyStatus => {
 		let entry = status.get(id);
 		if (!entry) {
-			entry = { blocks: [], dependsOn: [], incomplete: [], conflicts: [] };
+			entry = { blocks: [], dependsOn: [], incomplete: [], conflicts: [], violations: [] };
 			status.set(id, entry);
 		}
 		return entry;
 	};
 
 	for (const task of tasks) {
+		const successorFact = options.facts?.get(task.id);
+		const successorSpan = dateSpan(task, isMilestone(successorFact));
 		for (const dependency of task.dependencies ?? []) {
-			if (dependency.type !== "FS" || dependency.targetId === task.id) continue;
+			if (dependency.targetId === task.id) continue;
 			const predecessor = byId.get(dependency.targetId);
 			if (!predecessor) continue;
+			const predecessorFact = options.facts?.get(predecessor.id);
+			const predecessorSpan = dateSpan(predecessor, isMilestone(predecessorFact));
+			const shortfall = requiredShift(dependency.type, predecessorSpan, successorSpan);
 			const mine = of(task.id);
-			if (mine.dependsOn.includes(predecessor.id)) continue;
-			mine.dependsOn.push(predecessor.id);
-			of(predecessor.id).blocks.push(task.id);
-			if (options.trackCompletion && (predecessor.progress ?? 0) < 100)
+			if (!mine.dependsOn.includes(predecessor.id)) {
+				mine.dependsOn.push(predecessor.id);
+				of(predecessor.id).blocks.push(task.id);
+			}
+			if (shortfall > 0) {
+				mine.violations.push({
+					type: dependency.type,
+					predecessorId: predecessor.id,
+					shortfall,
+				});
+				if (!mine.conflicts.includes(predecessor.id)) mine.conflicts.push(predecessor.id);
+			}
+			if (
+				options.trackCompletion &&
+				dependency.type === "FS" &&
+				predecessorFact?.kind !== "deadline" &&
+				!isFinished(predecessor, predecessorFact) &&
+				!mine.incomplete.includes(predecessor.id)
+			)
 				mine.incomplete.push(predecessor.id);
-			// Ends are exclusive, so a predecessor ending exactly when this task starts is fine.
-			if (chartTime(predecessor.endDate) > chartTime(task.startDate))
-				mine.conflicts.push(predecessor.id);
 		}
 	}
 	return status;

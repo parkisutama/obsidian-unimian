@@ -187,8 +187,8 @@ copied.
 ### Gantt Chart (`@jaeungkim/gantt-chart`)
 
 - **Repository:** <https://github.com/jaeungkim/gantt-chart>
-- **Commit:** `b8a92ff146c091bb0422c3d831dd594a8f47fc4f` (tag `v1.5.1`)
-- **Package:** `@jaeungkim/gantt-chart@1.5.1`, pinned exactly in `package.json`
+- **Commit:** `aa55ea05948b9f32720c0f32e2c1b1404f25ef0e` ([1.7.0 registry metadata](https://registry.npmjs.org/@jaeungkim/gantt-chart/1.7.0))
+- **Package:** `@jaeungkim/gantt-chart@1.7.0`, pinned exactly in `package.json`
 - **License:** MIT (inlines Day.js `1.11.23` and Zustand `5.0.15`, both MIT)
 - **Reuse mode:** Copied — bundled npm dependency, unmodified. Its JavaScript runs on Preact
   through build aliases (`scripts/ui-runtime-aliases.mjs`); its stylesheet is merged into
@@ -200,8 +200,9 @@ copied.
 - **Upgrade rule:** single maintainer with a fast release cadence (six minor releases between
   2026-09-04 and 2026-09-09). Upgrade only through a dedicated task that reruns the Gantt
   write-back round-trip tests, then updates this row and `THIRD_PARTY_NOTICES.md`.
-- **Known limitations (v1.5.1):** see [gantt.md §5](../specs/gantt.md) — UTC-only
-  layout, exclusive end dates, global `document` listeners (popout windows), fixed bar height.
+- **Known limitations (v1.7.0):** see [gantt.md §5](../specs/gantt.md) — UTC-only
+  layout, exclusive end dates, global `document` listeners (popout windows), removed upstream keyboard and ARIA support.
+  See the [1.7.0 upgrade task](../../tasks/gantt/upgrade-1.7.0.md).
 - **Attribution required:** `THIRD_PARTY_NOTICES.md` entries for the library, Day.js, and
   Zustand; `scripts/license-banner.mjs` components for the `main.js`/`styles.css` banners.
 

@@ -55,9 +55,11 @@ whole project is then governed by GPL v3. The original MIT copyright notice is p
   because Obsidian now ships a core Kanban view.
 - **Gantt view** — Phase-aware schedule built on
   [@jaeungkim/gantt-chart](https://github.com/jaeungkim/gantt-chart). Parent notes and native Bases
-  grouping become phases, finish-to-start dependencies are drawn and edited on the chart, and
-  moving, resizing, progress, links, order, and note creation are written back to your properties.
-  Blocking and date conflicts are derived from Depends on. See the
+  grouping become phases. Map up to four dependency types and edit their links on the chart.
+  Moving, resizing, progress, links, order, and note creation write back to your mapped properties.
+  Waiting work and date conflicts are derived from finish-to-start, start-to-start,
+  finish-to-finish and start-to-finish links. The view can also show critical-path float to a network finish and reserve to a linked deadline,
+  with warnings when it cannot calculate those values. See the
   [Gantt documentation](https://github.com/parkisutama/obsidian-univeritas/blob/main/docs/unimian/gantt-view.md) for goal-based recipes and option relationships.
 - **Timeline view** — Grouped, virtualized date ranges plus quick placement of unscheduled notes
   into user-selected start/end properties, with no task-schema assumptions. See the
@@ -123,6 +125,59 @@ progress: 40
 ---
 ```
 
+### Suggested Gantt properties
+
+Keep your existing property names. In **Configure view**, map each field to the role it plays
+in your Base. An ordinary note needs a start date to appear on the timeline. A classified
+milestone with a finish but no start appears at its finish. Add an end date for work that spans
+several days. A Date end includes the last day of work.
+
+| Role | Example keys | Obsidian type | When to use |
+| --- | --- | --- | --- |
+| Label | `title` | Text | Optional. The file name works without a title. |
+| Current plan | `date_start`, `date_end` | Date | The dates you expect to work now |
+| Baseline | `baseline_start`, `baseline_end` | Date | Keep the approved dates when the plan changes |
+| Actual work | `actual_start`, `actual_end` | Date | Record observed dates. Leave the finish absent while work continues. Inspector edits save one property; dragging an actual bar saves both dates. |
+| Forecast | `forecast_end` | Date | Estimate the finish of open work. Edit it in the inspector; the edit saves only this property. |
+| Progress | `progress` | Number | Record a percentage from 0 to 100 |
+| Depends on | `depends_on` | List of note links | Link to predecessors from the successor |
+| Color by | `category`, `status` or another field | Text or List | Choose the property whose value colors you use |
+| Milestone | `kind` | Text | Map **Milestone property** and set exact **Milestone deadline value** and optional **Milestone event value**. A finish-only milestone appears on its finish date; edit that finish in the inspector. |
+| Grouping and sequence | `parent`, `order` | Link and Number | Use existing phase relationships and ordering |
+
+For start-to-start, finish-to-finish or start-to-finish links, map the corresponding optional
+property as well. If several types are mapped, Gantt asks which type to save when a drawn line
+could mean more than one. **When predecessor moves** is off by default; enabling it previews
+downstream date changes and asks for confirmation before writing them.
+
+For example, a revised plan can finish after the approved date. This note records work in
+progress and keeps the estimated finish separate from the actual finish.
+
+```yaml
+---
+title: Review drawings
+baseline_start: 2026-03-02
+baseline_end: 2026-03-10
+date_start: 2026-03-04
+date_end: 2026-03-12
+actual_start: 2026-03-04
+forecast_end: 2026-03-11
+progress: 60
+depends_on:
+  - "[[Prepare drawings]]"
+---
+```
+
+If your vault uses `awal` and `akhir`, map those directly to **Start date** and **End date**.
+Enable **Schedule tracking** to compare dates. Use matching precision for dates you compare.
+Keep baseline and actual fields separate from editable plan fields.
+
+Optional management fields include `status` and `priority` (Text), `assignee` (List of links)
+and `project` (a note link). Choose values and colors in your own property presets. Unimian
+assigns no special meaning or fixed color to a category name. Use a Bases table to review
+these fields across notes. See the [schedule tracking guide](docs/specs/gantt-schedule-tracking.md)
+for comparison rules.
+
 ---
 
 ## Platform support
@@ -187,7 +242,7 @@ that refer to `wise-view-gantt` need that type changed manually if they are stil
   color by, view mode, task list, note template and folder, and the "move dependent tasks" policy. A notice
   says how many were imported.
 - **The chart is read-only until you turn off "Read only"** in the view options. The old view wrote on
-  drag; Gantt asks first. Dependencies stay in the same property.
+  drag; Gantt starts read-only and requires you to opt into edits. Dependencies stay in the same property.
 - **Not carried over:** expected progress, bar height, the Hour / Quarter day / Half day scales (imported as
   Day), the right-click menu, the WBS sidebar (replaced by the task list and phases), the Gantt
   command-palette commands, and the "Gantt defaults" settings.
@@ -198,8 +253,8 @@ that refer to `wise-view-gantt` need that type changed manually if they are stil
 
 - Unimian requires the Obsidian Bases API, so older Obsidian versions are not supported.
 - Gantt is read-only until you turn off **Read only** in its view options. Once editing is on, it
-  writes dates, progress, Depends on, Parent, and Order only to the properties you mapped, and only
-  when you drag, draw, or edit in the view.
+  writes only mapped properties after an edit. Automatic shifts remain off unless enabled in
+  **When predecessor moves** and confirmed.
 - Gantt has not been verified on mobile or in a popout window, and keyboard editing is untested.
   Drags may not work in a popout window (a limitation of the chart library).
 - Calendar date changes write only to the mapped frontmatter properties when you directly create,
@@ -263,7 +318,7 @@ are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 | Dependency | License | Copyright | Notes |
 | --- | --- | --- | --- |
 | [obsidian-bases-gantt](https://github.com/lhassa8/obsidian-bases-gantt) | MIT | Lars Tray | Adapted plugin code (attribution under review) |
-| [Gantt Chart](https://github.com/jaeungkim/gantt-chart) | MIT | jaeungkim | Gantt view (`@jaeungkim/gantt-chart`; JavaScript and stylesheet, unmodified), including its inlined [Day.js](https://github.com/iamkun/dayjs) and [Zustand](https://github.com/pmndrs/zustand) |
+| [Gantt Chart](https://github.com/jaeungkim/gantt-chart) | MIT | jaeungkim | Gantt view (`@jaeungkim/gantt-chart`; JavaScript and stylesheet, from a pinned, modified [fork](https://github.com/parkisutama/gantt-chart)), including its inlined [Day.js](https://github.com/iamkun/dayjs) and [Zustand](https://github.com/pmndrs/zustand) |
 | [FullCalendar](https://fullcalendar.io/) | MIT | Adam Shaw | Calendar view (`fullcalendar`, `@full-ui/headless-calendar`, `temporal-polyfill`, `temporal-utils`; JavaScript and stylesheets) |
 | [Preact](https://preactjs.com/) | MIT | Jason Miller | Rendering library used by FullCalendar, and the runtime the Gantt view's React-targeting library runs on |
 

@@ -90,4 +90,17 @@ describe("EchoGate (GBETA-010)", () => {
 		expect(flush).toHaveBeenCalledOnce();
 		expect(gate.hold()).toBe(false);
 	});
+
+	it("gives a late echo its settle time after a ten-second dialog", () => {
+		const { gate, flush } = makeGate();
+		gate.begin();
+		vi.advanceTimersByTime(10_000);
+		gate.end();
+		vi.advanceTimersByTime(300);
+		expect(gate.hold()).toBe(true);
+		vi.advanceTimersByTime(349);
+		expect(flush).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(flush).toHaveBeenCalledOnce();
+	});
 });

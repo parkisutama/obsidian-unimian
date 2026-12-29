@@ -164,8 +164,11 @@ Urutan disusun agar setiap task = satu commit atomik yang lolos `pnpm run check`
   ```
 
   Versi dibaca dari `manifest.json` agar tidak basi.
+
 - Tambahkan `banner.css` (atau header statis di baris 1 `styles.css`) dengan notice setara.
+
 - `cssPlugin`: ketika menggabungkan CSS impor, sisipkan baris `/*! <pkg> | <license> */` per file.
+
 - `scripts/verify-build-artifacts.mjs`: gagal bila `main.js` / `styles.css` tidak diawali notice
   yang memuat `SPDX-License-Identifier` dan nama setiap komponen terbundel.
 
@@ -200,6 +203,7 @@ Urutan disusun agar setiap task = satu commit atomik yang lolos `pnpm run check`
   ```
 
   Untuk "Portions" gunakan "Portions adapted from".
+
 - **Derived (MIT)** / **Portions (MIT)**:
 
   ```ts
@@ -210,7 +214,9 @@ Urutan disusun agar setiap task = satu commit atomik yang lolos `pnpm run check`
   ```
 
 - **Original**: hanya `// SPDX-License-Identifier: GPL-3.0-or-later` + `// Copyright (C) 2026 Parkis Utama`.
+
 - `styles.css`: header komentar di baris 1 (gabung dengan banner Task 4).
+
 - Pastikan header tidak bentrok dengan blok JSDoc yang sudah ada (`BasesGanttView.ts`,
   `ganttUtils.ts`, `frappe-gantt.d.ts`) — letakkan di atasnya.
 

@@ -53,11 +53,11 @@ SOFTWARE.
 ## FullCalendar
 
 - Source: <https://github.com/fullcalendar/fullcalendar>
-- Packages: `fullcalendar@7.1.0`, `@full-ui/headless-calendar@7.1.0`, `temporal-polyfill@1.0.5`, `temporal-utils@1.0.3`
+- Packages: `fullcalendar@7.2.0`, `@full-ui/headless-calendar@7.2.0`, `temporal-polyfill@1.0.9`, `temporal-utils@1.0.5`
 - License: MIT
 - Used for: Calendar view; JavaScript bundled in `main.js`, stylesheets (skeleton and classic theme) included in `styles.css`
 
-License for `fullcalendar@7.1.0`, `@full-ui/headless-calendar@7.1.0`:
+License for `fullcalendar@7.2.0`, `@full-ui/headless-calendar@7.2.0`:
 
 ```text
 MIT License
@@ -84,7 +84,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-License for `temporal-polyfill@1.0.5`, `temporal-utils@1.0.3`:
+License for `temporal-polyfill@1.0.9`, `temporal-utils@1.0.5`:
 
 ```text
 MIT License
@@ -113,7 +113,7 @@ SOFTWARE.
 ## Preact (dependency of FullCalendar; runtime for Gantt)
 
 - Source: <https://github.com/preactjs/preact>
-- Packages: `preact@10.29.8`
+- Packages: `preact@11.3.0`
 - License: MIT
 - Used for: Bundled in `main.js`
 
@@ -144,7 +144,8 @@ SOFTWARE.
 ## Gantt Chart
 
 - Source: <https://github.com/jaeungkim/gantt-chart>
-- Packages: `@jaeungkim/gantt-chart@1.5.1`
+- Fork used by Unimian: <https://github.com/parkisutama/gantt-chart/tree/unimian/chart-extensions>
+- Packages: `@jaeungkim/gantt-chart@1.7.0`
 - License: MIT
 - Used for: Gantt view; JavaScript bundled in `main.js` (rendered through Preact), unmodified stylesheet included in `styles.css`
 
@@ -175,7 +176,7 @@ SOFTWARE.
 ## Day.js (inlined in Gantt Chart)
 
 - Source: <https://github.com/iamkun/dayjs>
-- Packages: none separately bundled; `dayjs@1.11.23` is inlined in `@jaeungkim/gantt-chart@1.5.1`'s `dist`
+- Packages: none separately bundled; `dayjs@1.11.23` is inlined in `@jaeungkim/gantt-chart@1.7.0`'s `dist`
 - License: MIT
 - Used for: Date math inside the Gantt chart; bundled in `main.js`
 
@@ -206,7 +207,7 @@ SOFTWARE.
 ## Zustand (inlined in Gantt Chart)
 
 - Source: <https://github.com/pmndrs/zustand>
-- Packages: none separately bundled; `zustand@5.0.15` is inlined in `@jaeungkim/gantt-chart@1.5.1`'s `dist`
+- Packages: none separately bundled; `zustand@5.0.15` is inlined in `@jaeungkim/gantt-chart@1.7.0`'s `dist`
 - License: MIT
 - Used for: State store inside the Gantt chart; bundled in `main.js`
 

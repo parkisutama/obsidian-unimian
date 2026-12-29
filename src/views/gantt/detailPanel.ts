@@ -1,10 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
-import type { GanttDetailRenderProps, Task, TaskDependency } from "@jaeungkim/gantt-chart";
+import type {
+	DependencyType,
+	GanttDetailRenderProps,
+	Task,
+	TaskDependency,
+} from "@jaeungkim/gantt-chart";
 import { type ComponentChild, h } from "preact";
 import type { NormalizedValue } from "../../core/entries/NormalizedValue";
 import { type GanttPropertyDateType, readGanttDate, writeGanttDate } from "../../core/gantt/dates";
+import type { ScheduleField } from "../../core/gantt/scheduleEvidence";
+import {
+	type GanttDependencyInfo,
+	type GanttLinkedTask,
+	renderDependencySection,
+} from "./detailDependencies";
+import {
+	renderHealthSummary,
+	renderPerformanceSection,
+	renderScheduleGrid,
+} from "./detailSchedule";
+import type { ScheduleSelection } from "./scheduleReport";
+import { scheduleText } from "./scheduleText";
+
+export type { GanttDependencyInfo, GanttLinkedTask } from "./detailDependencies";
 
 const ZONED_DATE = /(?:Z|[+-]\d{2}:\d{2})$/i;
 const DURATION = /^\s*(\d+(?:\.\d+)?)\s*([mhd])\s*$/i;
@@ -17,29 +37,32 @@ export interface GanttDetailEntry {
 	visibleProperties: readonly string[];
 }
 
-export interface GanttLinkedTask {
-	id: string;
-	name: string;
-}
-
-/** Derived from Depends on (see core/gantt/dependencyStatus); nothing here is stored. */
-export interface GanttDependencyInfo {
-	/** Tasks that depend on this one. */
-	blocks: GanttLinkedTask[];
-	/** Predecessors that are not finished. */
-	incomplete: number;
-	/** Predecessors that finish after this task starts. */
-	conflicts: number;
-}
-
 export interface GanttDetailPanelOptions {
+	schedule?: ScheduleSelection;
+	scheduleFields?: Readonly<
+		Record<ScheduleField, { type: GanttPropertyDateType; editable: boolean; reason?: string }>
+	>;
+	/** Resolves to a translated error, or null when saved. */
+	onScheduleDate?: (field: ScheduleField, value: string | null) => Promise<string | null>;
+	onPlanFinish?: (taskId: string, value: string | null) => Promise<string | null>;
+	fixedStartMilestone?: boolean;
+	dependencyShiftActive?: boolean;
+	openSections: Set<"performance" | "dependencies" | "properties">;
+	trackingProperties?: Readonly<
+		Partial<Record<"baselineStart" | "baselineEnd" | ScheduleField | "milestone", string>>
+	>;
+	/** Only a date fixed by the view. */
+	statusDate?: string;
 	dependencyInfo?: (taskId: string) => GanttDependencyInfo;
 	taskName?: (taskId: string) => string | null;
 	canEditEnd: boolean;
-	canEditDependencies: boolean;
+	/** Relation types the user may remove; empty when links are read-only. */
+	removableLinkTypes: readonly DependencyType[];
 	canEditProgress: boolean;
 	canEditStart: boolean;
 	dependsOnProperty: string | null;
+	/** Every mapped relation property; the dependency section already shows their links. */
+	dependencyProperties?: readonly (string | null)[];
 	entry: GanttDetailEntry | null;
 	localTimeZone: string;
 	/** `event` carries the modifier keys, so Ctrl/Cmd, Alt and Shift pick the destination pane. */
@@ -49,13 +72,8 @@ export interface GanttDetailPanelOptions {
 		boundary: "start" | "end",
 		type: GanttPropertyDateType,
 	) => void;
-	onRemoveDependency: (taskId: string, dependency: TaskDependency) => boolean;
+	onRemoveDependency: (taskId: string, dependency: TaskDependency) => void;
 	progressProperty: string | null;
-}
-
-function basename(path: string): string {
-	const name = path.split("/").at(-1) ?? path;
-	return name.toLowerCase().endsWith(".md") ? name.slice(0, -3) : name;
 }
 
 function inputDate(value: string, type: GanttPropertyDateType, boundary: "start" | "end"): string {
@@ -127,14 +145,10 @@ function hasZonedDate(entry: GanttDetailEntry | null): boolean {
 	});
 }
 
-function field(label: string, control: ComponentChild, wide = false): ComponentChild {
+function field(label: string, control: ComponentChild): ComponentChild {
 	return h(
 		"label",
-		{
-			class: wide
-				? "unimian-gantt-detail__field unimian-gantt-detail__field--wide"
-				: "unimian-gantt-detail__field",
-		},
+		{ class: "unimian-gantt-detail__field" },
 		h("span", { class: "unimian-gantt-detail__label" }, label),
 		control,
 	);
@@ -151,6 +165,17 @@ export function renderGanttDetail(
 	const editableEndType: GanttPropertyDateType = startType === "datetime" ? "datetime" : endType;
 	const editableStart = options.canEditStart && !task.readOnly && task.allowMove !== false;
 	const editableEnd = options.canEditEnd && !task.readOnly && task.allowResize !== false;
+	const fixedStartMilestone = Boolean(options.fixedStartMilestone);
+	const planFinishType: GanttPropertyDateType = options.schedule?.input.plannedEnd?.includes("T")
+		? "datetime"
+		: endType;
+	const canEditPlanFinish =
+		fixedStartMilestone &&
+		options.canEditEnd &&
+		!task.readOnly &&
+		Boolean(entry?.dateProperties.end?.startsWith("note."));
+	const text = scheduleText(Boolean(options.schedule?.input.indonesian));
+	const scheduleInputs = new Map<ScheduleField, HTMLInputElement>();
 	const updateDate = (boundary: "start" | "end", value: string) => {
 		const type = boundary === "start" ? startType : editableEndType;
 		const next = chartDate(value, type, boundary);
@@ -159,117 +184,125 @@ export function renderGanttDetail(
 			props.update(boundary === "start" ? { startDate: next } : { endDate: next });
 		}
 	};
-	const dependencies = task.dependencies ?? [];
 	const info = options.dependencyInfo?.(task.id);
-	const noteLink = (id: string, label: string) =>
-		h(
-			"button",
-			{
-				class: "unimian-gantt-detail__link",
-				type: "button",
-				"data-note-path": id,
-				onClick: (event: MouseEvent) => options.onOpenNote(id, event),
-			},
-			label,
-		);
 	const duration = durationLabel(task.startDate, task.endDate);
+	const milestone = Boolean(options.schedule?.input.milestone);
+	const startControl = h("input", {
+		type: startType === "date" ? "date" : "datetime-local",
+		value: inputDate(task.startDate, startType, "start"),
+		disabled: !editableStart,
+		"aria-label": text.labels.start,
+		onChange: (event: Event) =>
+			updateDate("start", (event.currentTarget as HTMLInputElement).value),
+	});
+	const finishControl = h("input", {
+		type: editableEndType === "date" ? "date" : "datetime-local",
+		value: inputDate(task.endDate, editableEndType, "end"),
+		disabled: !editableEnd,
+		"aria-label": text.labels.finish,
+		onChange: (event: Event) => updateDate("end", (event.currentTarget as HTMLInputElement).value),
+	});
+	const durationControl = h("input", {
+		type: "text",
+		value: duration,
+		disabled: !editableEnd,
+		"aria-label": text.labels.duration,
+		onChange: (event: Event) => {
+			const input = event.currentTarget as HTMLInputElement;
+			const endDate = durationEnd(task.startDate, input.value, editableEndType);
+			input.setCustomValidity(
+				endDate ? "" : text.durationHelp(startType === "date" && endType === "date"),
+			);
+			if (endDate) {
+				options.onExactDateUpdate(task.id, "end", editableEndType);
+				props.update({ endDate });
+			}
+		},
+	});
+	const shownAbove = new Set([
+		entry?.dateProperties.start,
+		entry?.dateProperties.end,
+		options.progressProperty,
+		options.dependsOnProperty,
+		...(options.dependencyProperties ?? []),
+		...Object.values(options.trackingProperties ?? {}),
+	]);
+	const visibleProperties = entry?.visibleProperties.filter(
+		(property) => !shownAbove.has(property),
+	);
+	const toggleSection =
+		(section: "performance" | "dependencies" | "properties") => (open: boolean) => {
+			if (open) options.openSections.add(section);
+			else options.openSections.delete(section);
+		};
 	return h(
 		"div",
 		{ class: "unimian-gantt-detail" },
 		h(
 			"div",
-			{ class: "unimian-gantt-detail__top" },
+			{ class: "unimian-gantt-detail__header" },
+			h(
+				"button",
+				{
+					class: "unimian-gantt-detail__title",
+					type: "button",
+					"data-note-path": task.id,
+					onClick: (event: MouseEvent) => options.onOpenNote(task.id, event),
+				},
+				task.name,
+			),
+			h(
+				"button",
+				{
+					class: "clickable-icon unimian-gantt-detail__open",
+					type: "button",
+					"aria-label": text.labels.openNote,
+					"data-note-path": task.id,
+					onClick: (event: MouseEvent) => options.onOpenNote(task.id, event),
+				},
+				"↗",
+			),
 			h(
 				"button",
 				{
 					class: "clickable-icon unimian-gantt-detail__close",
 					type: "button",
-					"aria-label": "Close details",
+					"aria-label": text.labels.close,
+					title: text.labels.close,
 					onClick: props.close,
 				},
 				"×",
 			),
 		),
-		h(
-			"button",
-			{
-				class: "unimian-gantt-detail__title",
-				type: "button",
-				"data-note-path": task.id,
-				onClick: (event: MouseEvent) => options.onOpenNote(task.id, event),
-			},
-			task.name,
-		),
+		options.schedule
+			? renderHealthSummary({
+					schedule: options.schedule,
+					text,
+					statusDate: options.statusDate,
+					trackingProperties: options.trackingProperties,
+					scheduleFields: options.scheduleFields,
+					onFocusField: (field) => scheduleInputs.get(field)?.focus(),
+				})
+			: null,
 		h(
 			"div",
 			{ class: "unimian-gantt-detail__fields" },
-			field(
-				"Start",
-				h("input", {
-					type: startType === "date" ? "date" : "datetime-local",
-					value: inputDate(task.startDate, startType, "start"),
-					disabled: !editableStart,
-					onChange: (event: Event) =>
-						updateDate("start", (event.currentTarget as HTMLInputElement).value),
-				}),
-				true,
-			),
-			field(
-				"End",
-				h("input", {
-					type: editableEndType === "date" ? "date" : "datetime-local",
-					value: inputDate(task.endDate, editableEndType, "end"),
-					disabled: !editableEnd,
-					onChange: (event: Event) =>
-						updateDate("end", (event.currentTarget as HTMLInputElement).value),
-				}),
-				true,
-			),
-			field(
-				"Duration",
-				h("input", {
-					type: "text",
-					value: duration,
-					disabled: !editableEnd,
-					"aria-label": "Duration",
-					onChange: (event: Event) => {
-						const input = event.currentTarget as HTMLInputElement;
-						const endDate = durationEnd(task.startDate, input.value, editableEndType);
-						input.setCustomValidity(
-							endDate
-								? ""
-								: startType === "date" && endType === "date"
-									? "Use whole days, for example 2d."
-									: "Use minutes, hours, or days, for example 90m, 2h, or 1d.",
-						);
-						if (endDate) {
-							options.onExactDateUpdate(task.id, "end", editableEndType);
-							props.update({ endDate });
-						}
-					},
-				}),
-			),
 			options.progressProperty
 				? field(
-						"Progress",
+						text.labels.progress,
 						h("input", {
 							type: "number",
 							min: 0,
 							max: 100,
 							step: 1,
-							value: task.progress ?? 0,
+							value: task.progress ?? "",
 							disabled:
 								!options.canEditProgress || task.readOnly || task.allowProgressChange === false,
-							onChange: (event: Event) =>
-								props.update({
-									progress: Math.max(
-										0,
-										Math.min(
-											100,
-											Math.round(Number((event.currentTarget as HTMLInputElement).value)),
-										),
-									),
-								}),
+							onChange: (event: Event) => {
+								const { value } = event.currentTarget as HTMLInputElement;
+								if (value === "") return;
+								props.update({ progress: Math.max(0, Math.min(100, Math.round(Number(value)))) });
+							},
 						}),
 					)
 				: null,
@@ -277,96 +310,81 @@ export function renderGanttDetail(
 				? h(
 						"div",
 						{ class: "unimian-gantt-detail__timezone" },
-						`Local time · ${options.localTimeZone}`,
+						`${text.labels.localTime} · ${options.localTimeZone}`,
 					)
 				: null,
 		),
-		options.dependsOnProperty && dependencies.length > 0
-			? h(
-					"section",
-					{ class: "unimian-gantt-detail__dependencies" },
-					h("div", { class: "unimian-gantt-detail__section-title" }, "Depends on"),
-					info && info.conflicts > 0
-						? h(
-								"div",
-								{ class: "unimian-gantt-detail__warning unimian-gantt-detail__warning--conflict" },
-								`Starts before ${info.conflicts} predecessor${info.conflicts === 1 ? " finishes" : "s finish"}.`,
-							)
-						: null,
-					info && info.incomplete > 0
-						? h(
-								"div",
-								{ class: "unimian-gantt-detail__warning" },
-								`Waiting on ${info.incomplete} unfinished predecessor${info.incomplete === 1 ? "" : "s"}.`,
-							)
-						: null,
-					...dependencies.map((dependency) =>
+		renderScheduleGrid({
+			schedule: options.schedule,
+			text,
+			milestone,
+			path: task.id,
+			fixedStartMilestone,
+			dependencyShiftActive: options.dependencyShiftActive,
+			planFinishType,
+			canEditPlanFinish,
+			onPlanFinish: (value) => options.onPlanFinish?.(task.id, value) ?? Promise.resolve(null),
+			scheduleFields: options.scheduleFields,
+			onScheduleDate: options.onScheduleDate,
+			onFieldRef: (field, input) => {
+				if (input) scheduleInputs.set(field, input);
+				else scheduleInputs.delete(field);
+			},
+			startControl:
+				options.schedule && milestone && !options.schedule.input.plannedStart ? null : startControl,
+			finishControl,
+			durationControl,
+		}),
+		h(
+			"div",
+			{ class: "unimian-gantt-detail__lower" },
+			options.schedule
+				? renderPerformanceSection(
+						options.schedule,
+						text,
+						options.openSections.has("performance"),
+						toggleSection("performance"),
+					)
+				: null,
+			options.dependsOnProperty || info
+				? renderDependencySection({
+						task: options.dependsOnProperty ? task : { ...task, dependencies: [] },
+						info,
+						removableTypes: options.removableLinkTypes,
+						open: options.openSections.has("dependencies"),
+						onToggle: toggleSection("dependencies"),
+						text,
+						taskName: options.taskName,
+						onOpenNote: options.onOpenNote,
+						onRemove: (dependency) => options.onRemoveDependency(task.id, dependency),
+					})
+				: null,
+			h(
+				"details",
+				{
+					open: options.openSections.has("properties"),
+					onToggle: (event: Event) =>
+						toggleSection("properties")((event.currentTarget as HTMLDetailsElement).open),
+					class: "unimian-gantt-detail__properties",
+				},
+				h("summary", null, text.labels.otherProperties),
+				...(visibleProperties ?? []).map((property) =>
+					h(
+						"div",
+						{ class: "unimian-gantt-detail__property", key: property },
 						h(
-							"div",
-							{
-								class: "unimian-gantt-detail__dependency",
-								key: `${dependency.type}:${dependency.targetId}`,
-							},
-							noteLink(
-								dependency.targetId,
-								options.taskName?.(dependency.targetId) ?? basename(dependency.targetId),
-							),
-							h(
-								"button",
-								{
-									type: "button",
-									"aria-label": `Remove dependency ${dependency.targetId}`,
-									disabled:
-										!options.canEditDependencies || task.readOnly || task.allowLinkDelete === false,
-									onClick: () => {
-										if (options.onRemoveDependency(task.id, dependency))
-											props.update({
-												dependencies: dependencies.filter((item) => item !== dependency),
-											});
-									},
-								},
-								"×",
-							),
+							"span",
+							{ class: "unimian-gantt-detail__property-name" },
+							entry?.propertyNames.get(property) ?? property,
+						),
+						h(
+							"span",
+							{ class: "unimian-gantt-detail__property-value" },
+							valueText(entry?.values.get(property)),
 						),
 					),
-				)
-			: null,
-		info && info.blocks.length > 0
-			? h(
-					"section",
-					{ class: "unimian-gantt-detail__blocks" },
-					h("div", { class: "unimian-gantt-detail__section-title" }, "Blocks"),
-					...info.blocks.map((blocked) =>
-						h(
-							"div",
-							{ class: "unimian-gantt-detail__dependency", key: blocked.id },
-							noteLink(blocked.id, blocked.name),
-						),
-					),
-				)
-			: null,
-		entry && entry.visibleProperties.length > 0
-			? h(
-					"section",
-					{ class: "unimian-gantt-detail__properties" },
-					h("div", { class: "unimian-gantt-detail__section-title" }, "Properties"),
-					...entry.visibleProperties.map((property) =>
-						h(
-							"div",
-							{ class: "unimian-gantt-detail__property", key: property },
-							h(
-								"span",
-								{ class: "unimian-gantt-detail__property-name" },
-								entry.propertyNames.get(property) ?? property,
-							),
-							h(
-								"span",
-								{ class: "unimian-gantt-detail__property-value" },
-								valueText(entry.values.get(property)),
-							),
-						),
-					),
-				)
-			: null,
+				),
+			),
+		),
 	);
 }

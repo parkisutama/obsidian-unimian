@@ -24,9 +24,15 @@ import type { ComponentChild, VNode } from "preact";
 import { h } from "preact";
 import { render } from "preact/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	analyzeCriticalPath,
+	annotateCriticalPath,
+	CRITICAL_CLASS,
+} from "../src/core/gantt/criticalPath";
 import type { MutationResult } from "../src/platform/mutations/types";
 import { BasesGanttView } from "../src/views/gantt";
 import type { ChartRender } from "../src/views/gantt/chartHost";
+import { mountScheduleTracks, scheduleRangeHandler } from "../src/views/gantt/scheduleTracks";
 import { GanttWriteBack } from "../src/views/gantt/writeBack";
 import { DragController, type DragHost } from "../src/views/swimlane/dragAndDrop";
 import { type CalendarHarness, createCalendarHarness, dayOffset } from "./fixtures/calendar";
@@ -151,21 +157,67 @@ describe("Gantt bounded initial render (PERF-001)", () => {
 			}) as DOMRect;
 
 		try {
-			const tasks = largeGanttTasks(2000);
-			render(h(ReactGanttChart, { tasks, height: 600, width: 1000 }), container);
+			const tasks = largeGanttTasks(2000).map((task, index, all) => ({
+				...task,
+				startDate: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+				endDate: new Date(Date.UTC(2026, 0, index + 5)).toISOString(),
+				...(index > 0
+					? { dependencies: [{ targetId: all[index - 1]!.id, type: "FS" as const }] }
+					: {}),
+			}));
+			const open = {
+				kind: "work" as const,
+				finished: false,
+				startObserved: false,
+				outdated: false,
+				unreadable: false,
+			};
+			const criticalPath = analyzeCriticalPath({
+				tasks,
+				facts: new Map(tasks.map((task) => [task.id, open])),
+				coverage: {
+					missing: new Map(),
+					undatedSuccessors: new Map(),
+					undatedChildren: new Map(),
+				},
+			});
+			const chartTasks = annotateCriticalPath(tasks, criticalPath);
+			expect(chartTasks.at(-1)?.className).toContain(CRITICAL_CLASS);
+			render(
+				h(ReactGanttChart, {
+					tasks: chartTasks,
+					height: 600,
+					width: 1000,
+					rowHeight: 40,
+					allowTaskCreate: false,
+					onRangeChange: scheduleRangeHandler(container),
+				}),
+				container,
+			);
 			// Let the library's post-mount measurement effects settle.
 			await new Promise((resolve) => setTimeout(resolve, 50));
 
-			const body = container.querySelector(".gantt-body");
-			expect(body?.getAttribute("aria-rowcount")).toBe(String(tasks.length));
-
+			// The full scroll extent covers all logical rows, even with only a viewport mounted.
+			const content = container.querySelector<HTMLElement>(".gantt-content");
+			expect(content?.style.height).toBe(`${tasks.length * 40}px`);
 			const mountedRows = container.querySelectorAll(".gantt-rows > *").length;
-			// Before/after: 2,000 logical tasks (aria-rowcount) but only a viewport-sized window of
-			// row DOM nodes is ever mounted — this is the library's own virtualization, not
-			// Unimian's, and it was previously only asserted in the spec's prose (§2.1), never
-			// exercised by a test.
 			expect(mountedRows).toBeGreaterThan(0);
 			expect(mountedRows).toBeLessThan(100);
+			const dispose = mountScheduleTracks(
+				container,
+				new Map(
+					tasks.map((task) => [
+						task.id,
+						{
+							baselineStart: "2026-01-01",
+							baselineEnd: "2026-01-02",
+						},
+					]),
+				),
+				{ showBaseline: true, showActual: false, showForecast: false },
+			);
+			expect(container.querySelectorAll(".unimian-schedule-track")).toHaveLength(mountedRows);
+			dispose();
 		} finally {
 			render(null, container);
 			container.remove();
@@ -251,7 +303,7 @@ function ganttHarness(configOverrides: Record<string, unknown> = {}) {
 		renders.push(node);
 		container.replaceChildren();
 		if (node !== null && node !== undefined && node !== false) {
-			const ref = (node as VNode & { ref?: (value: GanttHandle | null) => void }).ref;
+			const ref = (node as VNode<{ ref?: (value: GanttHandle | null) => void }>).props.ref;
 			ref?.(handle);
 			const marker = document.createElement("div");
 			marker.dataset.preactTree = "mounted";
@@ -403,10 +455,8 @@ describe("Gantt fast path for identical updates (PERF-002)", () => {
 //   - Calendar (src/views/BasesCalendarView.ts): view-mode switching calls FullCalendar's own
 //     changeView() directly; Unimian adds no timer/rAF/listener of its own on that path and
 //     never tears down/recreates the Calendar instance for it - already safe, verified here.
-//   - Gantt's dependency-line editor: docs/specs/gantt.md's D5/onDependencyCreate is implemented
-//     through the library's own built-in line-drawing UI (superseded, not custom drag code per
-//     gantt.md line 323), so there is no separate Unimian drag surface to test beyond the
-//     onDependencyCreate/onTasksChange write-back path already covered above.
+//   - Gantt relation edits veto the chart's task-array change and use the ordered changeLink
+//     write path; the relation editor's menu is the only Unimian surface added around drawing.
 
 describe("Swimlane drag-and-drop does not accumulate timers under rapid triggers (PERF-003)", () => {
 	function makeHost(doc: Document, containerEl: HTMLElement, boardEl: HTMLElement): DragHost {

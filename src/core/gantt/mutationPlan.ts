@@ -28,12 +28,20 @@ export interface GanttMutationPlanOptions {
 	dependsStorage?: DependencyStorage;
 	currentOrder?: ReadonlyMap<string, number | null | undefined>;
 	currentDependsOn?: ReadonlyMap<string, unknown>;
-	resolveLink?: (target: string) => string | null;
+	typedLinks?: Partial<
+		Record<
+			"SS" | "FF" | "SF",
+			{ id: string; storage: DependencyStorage; current: ReadonlyMap<string, unknown> }
+		>
+	>;
+	resolveLink?: (target: string, sourcePath?: string) => string | null;
 	/** Link text to store for a note, as Obsidian would write it from `sourcePath` (vault link settings). */
 	formatLink?: (targetPath: string, sourcePath: string) => string;
 	dateTypes?: ReadonlyMap<string, { start: GanttPropertyDateType; end: GanttPropertyDateType }>;
 	phaseIds?: ReadonlySet<string>;
 	writePhaseDates?: boolean;
+	/** Milestones whose chart start is temporary; never write their planned dates. */
+	fixedStart?: ReadonlySet<string>;
 }
 
 function dependencyTargets(values: readonly TaskDependency[] | undefined): Set<string> {
@@ -61,7 +69,9 @@ export function buildGanttMutationPlan(
 	for (const change of changes) {
 		if (change.id.startsWith(SYNTHETIC_PHASE_PREFIX)) continue;
 		const values = valuesFor(change.id);
-		const datesWritable = options.writePhaseDates || !options.phaseIds?.has(change.id);
+		const datesWritable =
+			!options.fixedStart?.has(change.id) &&
+			(options.writePhaseDates || !options.phaseIds?.has(change.id));
 		const ownTypes = options.dateTypes?.get(change.id);
 		if (
 			datesWritable &&
@@ -103,13 +113,14 @@ export function buildGanttMutationPlan(
 			const after = dependencyTargets(change.after.dependencies);
 			let stored = options.currentDependsOn?.get(change.id);
 			for (const target of before)
-				if (!after.has(target)) stored = removeGanttDependency(stored, target, resolve);
+				if (!after.has(target))
+					stored = removeGanttDependency(stored, target, (value) => resolve(value, change.id));
 			for (const target of after)
 				if (!before.has(target))
 					stored = appendGanttDependency(
 						stored,
 						target,
-						resolve,
+						(value) => resolve(value, change.id),
 						options.dependsStorage,
 						(targetPath) => (options.formatLink ?? toGanttWikiLink)(targetPath, change.id),
 					);

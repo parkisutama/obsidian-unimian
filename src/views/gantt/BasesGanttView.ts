@@ -10,13 +10,31 @@ import type {
 } from "@jaeungkim/gantt-chart";
 import { BasesView, Notice, type QueryController, TFile } from "obsidian";
 import type { NormalizedValue } from "../../core/entries/NormalizedValue";
-import { type GanttPropertyDateType, writeGanttDate } from "../../core/gantt/dates";
-import { toGanttWikiLink, wikiLinkText } from "../../core/gantt/dependencies";
+import {
+	analyzeCriticalPath,
+	annotateCriticalPath,
+	type CriticalPathInput,
+	type CriticalPathResult,
+} from "../../core/gantt/criticalPath";
+import { type GanttPropertyDateType, readGanttDate, writeGanttDate } from "../../core/gantt/dates";
+import {
+	parseGanttDependencies,
+	toGanttWikiLink,
+	wikiLinkText,
+} from "../../core/gantt/dependencies";
 import {
 	annotateDependencyStatus,
 	computeDependencyStatus,
 	dependencyStatusOf,
 } from "../../core/gantt/dependencyStatus";
+import { buildLinkCoverage, findMissingPredecessors } from "../../core/gantt/linkCoverage";
+import type { GanttMutationPlanOptions } from "../../core/gantt/mutationPlan";
+import { rollUpPhaseDates } from "../../core/gantt/phaseRollup";
+import { parseGanttProgress } from "../../core/gantt/progress";
+import { type ScheduleField, validateScheduleEdit } from "../../core/gantt/scheduleEvidence";
+import { withScheduleCutoff } from "../../core/gantt/scheduleTracking";
+import type { ShiftPlan } from "../../core/gantt/shiftPlan";
+import { buildTaskFacts, type TaskFacts } from "../../core/gantt/taskFacts";
 import { resolvePrettyPropertiesColor } from "../../integrations/PrettyPropertiesAdapter";
 import type UnimianPlugin from "../../main";
 import {
@@ -33,15 +51,29 @@ import type { GrantedMutations } from "../../platform/mutations/grants";
 import { activateEntry, openPath } from "../../platform/navigation/NavigationService";
 import { NoteTemplateService } from "../../services/NoteTemplateService";
 import { PropertyTypeService } from "../../services/PropertyTypeService";
+import { mountActualGestures } from "./actualGestures";
 import { type ChartRender, GanttChartHost, type GanttChartModel } from "./chartHost";
 import { type GanttDetailEntry, renderGanttDetail } from "./detailPanel";
 import { EchoGate } from "./echoGate";
 import { migrateLegacyOptions } from "./legacyOptions";
 import { installGanttNavigation } from "./navigation";
 import type { GanttOptions } from "./options";
-import { ganttRequestedProperties, readGanttOptions } from "./options";
+import {
+	DEPENDENCY_TYPES,
+	editableScheduleFields,
+	ganttRequestedProperties,
+	readGanttOptions,
+	relationProperty,
+} from "./options";
+import { RelationEditor } from "./relationEditing";
+import { mountScheduleHover, scheduleLegend } from "./scheduleReport";
+import { scheduleText } from "./scheduleText";
+import { mountScheduleTracks, nativeActualBars, scheduleRangeHandler } from "./scheduleTracks";
+import { openShiftConfirm, type ShiftChoice, type ShiftConfirmHandle } from "./shiftConfirm";
+import { buildShiftPreview, compareCriticalPath, viewShiftBlocks } from "./shiftPreview";
 import { mapSnapshotsToGanttTasks } from "./taskMapping";
 import { GanttToolbar } from "./toolbar";
+import type { StoredPlan } from "./writeBack";
 import { GanttWriteBack } from "./writeBack";
 
 export const BASES_GANTT_VIEW_ID = "unimian-gantt";
@@ -61,13 +93,41 @@ export function localTodayOffsetPx(
 	return -timezoneOffsetMinutes * PIXELS_PER_MINUTE[scale];
 }
 
-/** rowHeight is a pure CSS variable (see onDataUpdated's `--gantt-row-height`); every other option affects the data model. */
+/** rowHeight reuses mapped tasks (see onDataUpdated's `--gantt-row-height`); every other option affects the data model. */
 const GANTT_OPTION_SCHEMA = createViewOptionSchema(["rowHeight"]);
+
+type EntrySnapshot = EntrySnapshotGroup["entries"][number];
+
+function storedValue(value: NormalizedValue | undefined): unknown {
+	if (!value || value.kind === "missing") return undefined;
+	switch (value.kind) {
+		case "list":
+			return value.items.map(storedValue).filter((item) => item !== undefined);
+		case "link":
+			return wikiLinkText(value.target);
+		case "text":
+		case "date":
+		case "number":
+		case "boolean":
+			return value.value;
+		case "file":
+			return value.path;
+		default:
+			return undefined;
+	}
+}
 
 export class BasesGanttView extends BasesView {
 	type = BASES_GANTT_VIEW_ID;
 	private readonly runtime: ViewRuntime;
 	private readonly chart: GanttChartHost;
+	private readonly relations: RelationEditor;
+	private taskNames: ReadonlyMap<string, string> = new Map();
+	private readonly legend: HTMLElement;
+	private clearHover?: () => void;
+	private clearGestures?: () => void;
+	private clearTracks?: () => void;
+	private refreshTimer?: number;
 	private readonly toolbar: GanttToolbar;
 	private reportedCycles = new Set<string>();
 	private reportedUnresolved = new Set<string>();
@@ -93,6 +153,13 @@ export class BasesGanttView extends BasesView {
 	private lastGroupedData: unknown = null;
 	private lastModel: GanttChartModel | null = null;
 	private writer: GanttWriteBack | null = null;
+	private shiftDialog: ShiftConfirmHandle | null = null;
+	/** Of the latest render: the writer outlives many of them. */
+	private shiftState: {
+		facts: ReadonlyMap<string, TaskFacts>;
+		blocked: ReturnType<typeof viewShiftBlocks>;
+		criticalInput: ((tasks: readonly Task[]) => CriticalPathInput) | null;
+	} = { facts: new Map(), blocked: new Map(), criticalInput: null };
 	private currentOptions: GanttOptions | null = null;
 	private currentStartType: GanttPropertyDateType = "date";
 	private creationFolder = "";
@@ -100,6 +167,9 @@ export class BasesGanttView extends BasesView {
 	private notePaths: ReadonlySet<string> = new Set();
 	private readonly echoGate: EchoGate;
 	private activeScale: GanttOptions["scale"] | null = null;
+	private readonly openSections = new Set<"performance" | "dependencies" | "properties">();
+	private readonly scheduleSaveQueues = new Map<string, Promise<void>>();
+	private scheduleEditsActive = true;
 	/**
 	 * Obsidian's Bases wrapper (the same element as containerEl) never resolves a definite height
 	 * through plain CSS percentages here — its own parent chain ends up auto-sized to content, so
@@ -122,7 +192,22 @@ export class BasesGanttView extends BasesView {
 		this.runtime = new ViewRuntime(containerEl);
 		this.containerEl.addClass("unimian-gantt");
 		const toolbarEl = containerEl.createDiv();
+		this.legend = containerEl.createDiv();
+
 		const chartEl = containerEl.createDiv({ cls: "unimian-gantt-chart" });
+		this.relations = new RelationEditor({
+			container: containerEl,
+			chart: chartEl,
+			options: () => this.relationOptions(),
+			writer: () => this.writer,
+			canWrite: () => Boolean(this.mutations.dependency),
+			taskName: (id) => this.taskNames.get(id) ?? id,
+			indonesian: () => this.currentOptions?.tracking.indonesian ?? false,
+		});
+		for (const type of ["pointermove", "pointerdown"] as const)
+			this.runtime.addEventListener(chartEl, type, (event) =>
+				this.relations.trackPointer(event as PointerEvent),
+			);
 		this.chart = this.runtime.own(new GanttChartHost(chartEl, this.runtime, renderChart));
 		installGanttNavigation({
 			app: this.app,
@@ -184,6 +269,16 @@ export class BasesGanttView extends BasesView {
 		return null;
 	}
 
+	private relationOptions(): GanttOptions | null {
+		const rendered = this.currentOptions;
+		const configured = readGanttOptions(this.config);
+		// A refresh held back during our own writes leaves the writer on the rendered mapping.
+		const current = DEPENDENCY_TYPES.every(
+			(type) => rendered && relationProperty(rendered, type) === relationProperty(configured, type),
+		);
+		return current ? configured : null;
+	}
+
 	onDataUpdated(): void {
 		if (!this.data?.groupedData) return;
 		// Bases echoes our own writes file by file; render once they have settled, from the latest data.
@@ -191,13 +286,21 @@ export class BasesGanttView extends BasesView {
 		this.importLegacyOptions();
 		const previousOptions = this.currentOptions;
 		const options = readGanttOptions(this.config);
+		const dual = options.tracking.enabled && options.tracking.showActual;
+		if (dual) options.rowHeight = Math.max(80, options.rowHeight);
 		this.currentOptions = options;
 		this.containerEl.style.setProperty("--gantt-row-height", `${options.rowHeight}px`);
+		if (options.criticalPath)
+			this.containerEl.style.setProperty(
+				"--unimian-gantt-critical-label",
+				JSON.stringify(scheduleText(options.tracking.indonesian).labels.criticalHeading),
+			);
+		else this.containerEl.style.removeProperty("--unimian-gantt-critical-label");
 		this.setTodayOffset(options.scale);
 		const visibleProperties = this.config.getOrder();
 
 		// PERF-002: an identical update (same entries/order/groups/config as last time) skips
-		// rebuilding entirely; one where only rowHeight (a CSS-only option) changed takes a
+		// rebuilding entirely; one where only rowHeight changed takes a
 		// cheap fast path instead of remapping every entry, the same way Timeline's
 		// RenderScheduler decides between 'skip'/'css-only'/'full'.
 		const signature = computeRenderSignature(
@@ -211,10 +314,15 @@ export class BasesGanttView extends BasesView {
 		const identicalGroupedData = this.lastGroupedData === this.data.groupedData;
 		this.lastGroupedData = this.data.groupedData;
 		let decision = this.renderScheduler.decide(signature, GANTT_OPTION_SCHEMA, changedConfigKeys);
-		if (decision !== "full" && !identicalGroupedData) decision = "full";
+		if (decision !== "full" && (!identicalGroupedData || options.tracking.enabled))
+			decision = "full";
 		if (decision === "skip") return;
 		if (decision === "css-only" && this.lastModel) {
-			this.lastModel = { ...this.lastModel, rowHeight: options.rowHeight };
+			this.lastModel = {
+				...this.lastModel,
+				rowHeight: options.rowHeight,
+				props: { ...this.lastModel.props, rowHeight: options.rowHeight },
+			};
 			this.chart.update(this.lastModel);
 			return;
 		}
@@ -254,12 +362,105 @@ export class BasesGanttView extends BasesView {
 			},
 			grouped,
 		);
+		const tracking = options.tracking;
+		scheduleLegend(this.legend, tracking, () =>
+			this.config.set("ganttShowActual", !tracking.showActual),
+		);
+		if (tracking.conflict && !previousOptions?.tracking.conflict)
+			new Notice("Gantt editing disabled. Map tracking dates separately from writable properties.");
+		this.clearGestures?.();
+		this.clearGestures = undefined;
+		this.clearTracks?.();
+		this.clearTracks = undefined;
+		if (this.refreshTimer !== undefined) this.runtime.win.clearTimeout(this.refreshTimer);
+		const now = new Date();
+		for (const [path, input] of mapped.schedules)
+			mapped.schedules.set(path, withScheduleCutoff(input, now));
+		this.clearHover?.();
+		if (mapped.schedules.size && !tracking.cutoff) {
+			this.refreshTimer = this.runtime.win.setTimeout(
+				() => this.onDataUpdated(),
+				60000 - (now.getTime() % 60000),
+			);
+		}
 		// Blocking is Depends on read from the other side: derived here, never stored.
-		const dependencyStatus = computeDependencyStatus(mapped.tasks, {
-			trackCompletion: Boolean(options.progress),
+		const phaseIds = new Set(
+			mapped.tasks.map((task) => task.parentId).filter((id): id is string => id !== null),
+		);
+		// For checks only: phase ranges as shown, plus the links of undated phase notes. The chart and the
+		// writer keep the mapped tasks.
+		const forChecks = (tasks: readonly Task[]): Task[] =>
+			rollUpPhaseDates([...tasks], phaseIds, mapped.fixedStart).map((task) => {
+				const dependencies = mapped.phaseDependencies.get(task.id);
+				return dependencies ? { ...task, dependencies: [...dependencies] } : task;
+			});
+		const checkTasks = forChecks(mapped.tasks);
+		const progress = new Map(
+			entries.map((entry) => {
+				const value = options.progress ? entry.values.get(options.progress) : undefined;
+				const raw = value?.kind === "number" || value?.kind === "text" ? value.value : undefined;
+				return [entry.path, parseGanttProgress(raw) ?? 0];
+			}),
+		);
+		const trackSchedules = new Map(
+			[...mapped.schedules].map(([id, input]) => [
+				id,
+				phaseIds.has(id) ? { ...input, milestone: undefined } : input,
+			]),
+		);
+		const factsFor = (tasks: Task[]) =>
+			buildTaskFacts(tasks, trackSchedules, progress, {
+				actualStartMapped: Boolean(tracking.enabled && tracking.actualStart),
+			});
+		const facts = factsFor(checkTasks);
+		const unscheduledIds = new Set(mapped.unscheduled.map((entry) => entry.path));
+		const missingPredecessors = findMissingPredecessors(
+			checkTasks,
+			unscheduledIds,
+			mapped.unresolved,
+		);
+		const dependencyStatus = computeDependencyStatus(checkTasks, {
+			trackCompletion: Boolean(options.progress || (tracking.enabled && tracking.actualEnd)),
+			facts,
 		});
-		const chartTasks = annotateDependencyStatus(mapped.tasks, dependencyStatus);
+		let criticalPath: CriticalPathResult | null = null;
+		let criticalInput: ((tasks: readonly Task[]) => CriticalPathInput) | null = null;
+		if (options.criticalPath) {
+			const isFinished = ([, fact]: [string, TaskFacts]) => fact.finished;
+			// Undated notes have no dates to compare, only evidence that they are finished.
+			const undatedFacts = buildTaskFacts(
+				[...mapped.undated.keys()].map((id) => ({
+					id,
+					name: id,
+					startDate: "1970-01-01",
+					endDate: "1970-01-02",
+					parentId: null,
+					sequence: "",
+				})),
+				trackSchedules,
+				progress,
+				{ actualStartMapped: false },
+			);
+			const coverage = buildLinkCoverage({
+				tasks: checkTasks,
+				unscheduledIds,
+				unresolved: mapped.unresolved,
+				undated: mapped.undated,
+				finishedIds: new Set([...facts, ...undatedFacts].filter(isFinished).map(([id]) => id)),
+			});
+			criticalPath = analyzeCriticalPath({ tasks: checkTasks, facts, coverage });
+			criticalInput = (tasks) => {
+				const checked = forChecks(tasks);
+				return { tasks: checked, facts: factsFor(checked), coverage };
+			};
+		}
+		const chartTasks = annotateCriticalPath(
+			annotateDependencyStatus(mapped.tasks, dependencyStatus),
+			criticalPath,
+		);
 		const taskNames = new Map(chartTasks.map((task) => [task.id, task.name]));
+		this.taskNames = taskNames;
+		const checkTaskById = new Map(checkTasks.map((task) => [task.id, task]));
 		const freshCycles = mapped.cycles.filter((path) => !this.reportedCycles.has(path));
 		if (freshCycles.length) {
 			freshCycles.forEach((path) => {
@@ -293,15 +494,35 @@ export class BasesGanttView extends BasesView {
 			this.reportedSameStartEnd = null;
 		}
 		const mutationProperties = this.mutationProperties(groups, options);
+		const noteProperty = (property: string | null) => property?.startsWith("note.") ?? false;
+		const shiftPolicy =
+			!options.readOnly &&
+			options.allowMove &&
+			noteProperty(options.start) &&
+			(!options.end || noteProperty(options.end)) &&
+			this.mutations.date
+				? options.dependencyShift
+				: "none";
+		const stored = shiftPolicy === "none" ? undefined : this.storedPlans(entries, options);
+		this.shiftState = {
+			facts,
+			criticalInput,
+			blocked: viewShiftBlocks({
+				taskIds: chartTasks.map((task) => task.id),
+				calculatedDates:
+					!noteProperty(options.start) || options.end?.startsWith("formula.") === true,
+				fixedStart: mapped.fixedStart,
+				missingFinish: new Set(
+					[...(stored ?? [])]
+						.filter(([, plan]) => options.end && plan.end === undefined)
+						.map(([id]) => id),
+				),
+			}),
+		};
 		this.currentStartType = mutationProperties.start?.type ?? "date";
 		if (this.writer) {
 			this.writer.replaceProperties(mutationProperties);
-			this.writer.replaceScheduleOptions(
-				options.dependencyShift,
-				options.writePhaseDates,
-				options.scale,
-			);
-			this.writer.replaceBaseline(chartTasks, mutationProperties);
+			this.writer.replaceScheduleOptions(shiftPolicy, options.writePhaseDates, options.scale);
 		} else {
 			this.writer = new GanttWriteBack(chartTasks, {
 				mutations: this.mutations,
@@ -311,18 +532,32 @@ export class BasesGanttView extends BasesView {
 				notice: (message) => new Notice(message),
 				createTask: (draft) =>
 					this.createTask(draft, this.currentOptions ?? options, this.currentStartType),
-				dependencyPolicy: options.dependencyShift,
+				dependencyPolicy: shiftPolicy,
 				writePhaseDates: options.writePhaseDates,
 				scale: options.scale,
 				renderTasks: (tasks) => this.renderTaskArray(tasks),
+				confirmShift: (plan, noteCount) => this.confirmShift(plan, noteCount),
+				readStored: (ids) => this.readStored(ids),
+				shiftContext: () => this.shiftState,
 			});
 		}
+		this.writer.replaceBaseline(chartTasks, { ...mutationProperties, stored });
 		const writer = this.writer;
 		const editable = !options.readOnly;
+		const editableFields = editableScheduleFields(options);
+		writer.replaceScheduleGuards({
+			writable: new Set(editableFields.values()),
+			fixedStart: mapped.fixedStart,
+		});
 		// A formula has no frontmatter field to write, so an edit that needs one is switched off up front
 		// instead of failing after the drag.
 		const writable = (property: string | null): property is string =>
 			property !== null && !property.startsWith("formula.");
+		const canEditProgress =
+			editable &&
+			options.allowProgress &&
+			writable(options.progress) &&
+			Boolean(this.mutations.property);
 		const canAddTask =
 			editable &&
 			options.allowTaskCreate &&
@@ -332,8 +567,11 @@ export class BasesGanttView extends BasesView {
 			mutationProperties.start?.type === "datetime" || mutationProperties.end?.type === "datetime";
 		const formats: GanttProps["formats"] = {
 			[options.scale]: {
-				tooltip: (date: { format(pattern: string): string }) =>
-					date.format(showTime ? "YYYY-MM-DD HH:mm" : "YYYY-MM-DD"),
+				tooltip: (date: Date) =>
+					date
+						.toISOString()
+						.slice(0, showTime ? 16 : 10)
+						.replace("T", " "),
 			},
 		};
 		const dateTypes = mutationProperties.dateTypes;
@@ -343,6 +581,115 @@ export class BasesGanttView extends BasesView {
 		const timezone =
 			(this.runtime.win as Window & { Intl?: typeof Intl }).Intl?.DateTimeFormat().resolvedOptions()
 				.timeZone ?? "Local time";
+		const scheduleProperties: Record<ScheduleField, string | null> = {
+			actualStart: tracking.actualStart,
+			actualEnd: tracking.actualEnd,
+			forecastEnd: tracking.forecastEnd,
+		};
+		const scheduleType = (field: ScheduleField, path?: string): GanttPropertyDateType => {
+			const stored = path ? mapped.schedules.get(path)?.[field] : undefined;
+			if (typeof stored === "string" && /^\d{4}-\d{2}-\d{2}T/.test(stored)) return "datetime";
+			if (typeof stored === "string" && /^\d{4}-\d{2}-\d{2}$/.test(stored)) return "date";
+			const property = scheduleProperties[field];
+			const type = property
+				? PropertyTypeService.getObsidianPropertyType(property, this.app)
+				: undefined;
+			return type === "datetime" || type === "date-time" ? "datetime" : "date";
+		};
+		const scheduleTypes = {
+			actualStart: scheduleType("actualStart"),
+			actualEnd: scheduleType("actualEnd"),
+			forecastEnd: scheduleType("forecastEnd"),
+		} satisfies Record<ScheduleField, GanttPropertyDateType>;
+		const scheduleReason = (field: ScheduleField): string | undefined => {
+			if (editableFields.has(field) && this.mutations.date) return undefined;
+			if (options.readOnly) return scheduleText(tracking.indonesian).editReason("read-only");
+			if (!tracking.enabled) return scheduleText(tracking.indonesian).editReason("unmapped");
+			if (tracking.cutoff) return scheduleText(tracking.indonesian).editReason("status-date");
+			if (!tracking.editActual) return scheduleText(tracking.indonesian).editReason("toggle-off");
+			const property = scheduleProperties[field];
+			if (!property || !property.startsWith("note."))
+				return scheduleText(tracking.indonesian).editReason("unmapped");
+			if (!this.mutations.date) return scheduleText(tracking.indonesian).editReason("no-grant");
+			return scheduleText(tracking.indonesian).editReason("conflict");
+		};
+		const scheduleFieldsFor = (path: string) =>
+			Object.fromEntries(
+				(["actualStart", "actualEnd", "forecastEnd"] as const).map((field) => [
+					field,
+					{
+						type: scheduleType(field, path),
+						editable: editableFields.has(field) && Boolean(this.mutations.date),
+						reason: scheduleReason(field),
+					},
+				]),
+			) as Record<
+				ScheduleField,
+				{ type: GanttPropertyDateType; editable: boolean; reason?: string }
+			>;
+		const localNow = (type: GanttPropertyDateType): string => {
+			const now = new Date();
+			const pad = (value: number) => String(value).padStart(2, "0");
+			const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+			return type === "date" ? day : `${day}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+		};
+		const saveScheduleDate = (
+			path: string,
+			field: ScheduleField,
+			value: string | null,
+		): Promise<string | null> => {
+			const previous = this.scheduleSaveQueues.get(path) ?? Promise.resolve();
+			const save = previous.then(async () => {
+				if (!this.scheduleEditsActive) return null;
+				const input = mapped.schedules.get(path);
+				if (!input || !editableFields.has(field))
+					return scheduleText(tracking.indonesian).editReason("conflict");
+				const error = validateScheduleEdit(
+					input,
+					field,
+					value,
+					localNow(scheduleType(field, path)),
+				);
+				if (error) return scheduleText(tracking.indonesian).editError(error);
+				const property = scheduleProperties[field];
+				if (!property) return scheduleText(tracking.indonesian).editReason("unmapped");
+				const result = await writer.writeScheduleDate(path, property, value);
+				if (!result.ok) return result.message;
+				if (this.scheduleEditsActive) {
+					const latest = mapped.schedules.get(path) ?? input;
+					mapped.schedules.set(path, { ...latest, [field]: value ?? undefined });
+				}
+				return null;
+			});
+			this.scheduleSaveQueues.set(
+				path,
+				save.then(
+					() => undefined,
+					() => undefined,
+				),
+			);
+			return save;
+		};
+		const saveMilestoneFinish = async (
+			path: string,
+			value: string | null,
+		): Promise<string | null> => {
+			const property = options.end;
+			if (
+				!mapped.fixedStart.has(path) ||
+				!property?.startsWith("note.") ||
+				!editable ||
+				!options.allowResize ||
+				!this.mutations.date
+			)
+				return scheduleText(tracking.indonesian).editReason("unmapped");
+			if (value === null) return null;
+			const result = await writer.writeScheduleDate(path, property, value);
+			if (!result.ok) return result.message;
+			const input = mapped.schedules.get(path);
+			if (input) mapped.schedules.set(path, { ...input, plannedEnd: value });
+			return null;
+		};
 		const detailEntry = (path: string): GanttDetailEntry | null => {
 			const entry = entriesByPath.get(path);
 			const types = dateTypes.get(path);
@@ -356,42 +703,73 @@ export class BasesGanttView extends BasesView {
 					}
 				: null;
 		};
-		const removeDependency = (taskId: string, dependency: TaskDependency): boolean =>
-			writer.onDependencyDelete({
-				predecessorId: dependency.targetId,
-				successorId: taskId,
-				type: dependency.type,
-			});
 		const renderDetail = (detailProps: GanttDetailRenderProps) =>
 			renderGanttDetail(detailProps, {
 				canEditStart:
 					editable && options.allowMove && writable(options.start) && Boolean(this.mutations.date),
 				canEditEnd:
 					editable && options.allowResize && writable(options.end) && Boolean(this.mutations.date),
-				canEditProgress:
-					editable &&
-					options.allowProgress &&
-					writable(options.progress) &&
-					Boolean(this.mutations.property),
-				canEditDependencies:
-					editable &&
-					options.allowLinkDelete &&
-					writable(options.dependsOn) &&
-					Boolean(this.mutations.dependency),
-				dependsOnProperty: options.dependsOn,
+				canEditProgress,
+				removableLinkTypes:
+					editable && options.allowLinkDelete && this.mutations.dependency
+						? options.editableLinkTypes
+						: [],
+				dependsOnProperty:
+					options.dependsOn ?? options.dependsOnSS ?? options.dependsOnFF ?? options.dependsOnSF,
+				dependencyProperties: [
+					options.dependsOn,
+					options.dependsOnSS,
+					options.dependsOnFF,
+					options.dependsOnSF,
+				],
 				progressProperty: options.progress,
 				entry: detailEntry(detailProps.task.id),
+				scheduleFields: tracking.enabled ? scheduleFieldsFor(detailProps.task.id) : undefined,
+				onScheduleDate: (field, value) => saveScheduleDate(detailProps.task.id, field, value),
+				onPlanFinish: saveMilestoneFinish,
+				fixedStartMilestone: mapped.fixedStart.has(detailProps.task.id),
+				dependencyShiftActive: options.dependencyShift !== "none",
+				schedule: mapped.schedules.has(detailProps.task.id)
+					? {
+							input: mapped.schedules.get(detailProps.task.id)!,
+							comparison: tracking.comparison,
+						}
+					: undefined,
+				openSections: this.openSections,
+				trackingProperties: tracking.enabled
+					? {
+							baselineStart: tracking.baselineStart ?? undefined,
+							baselineEnd: tracking.baselineEnd ?? undefined,
+							actualStart: tracking.actualStart ?? undefined,
+							actualEnd: tracking.actualEnd ?? undefined,
+							forecastEnd: tracking.forecastEnd ?? undefined,
+							milestone: tracking.milestoneProperty ?? undefined,
+						}
+					: undefined,
+				statusDate: tracking.enabled ? (tracking.cutoff ?? undefined) : undefined,
 				localTimeZone: timezone,
 				taskName: (id) => taskNames.get(id) ?? null,
 				dependencyInfo: (id) => {
 					const status = dependencyStatusOf(dependencyStatus, id);
+					const critical = criticalPath?.tasks.get(id);
+					const network = critical && criticalPath?.networks[critical.network];
+					const taskName = (taskId: string) => taskNames.get(taskId) ?? taskId;
 					return {
 						blocks: status.blocks.map((blockedId) => ({
 							id: blockedId,
 							name: taskNames.get(blockedId) ?? blockedId,
+							types: (checkTaskById.get(blockedId)?.dependencies ?? [])
+								.filter((dependency) => dependency.targetId === id)
+								.map((dependency) => dependency.type),
 						})),
 						incomplete: status.incomplete.length,
-						conflicts: status.conflicts.length,
+						conflicts: status.violations.length,
+						dependencies: checkTaskById.get(id)?.dependencies ?? [],
+						violations: status.violations,
+						missing: missingPredecessors.get(id) ?? [],
+						...(critical && network
+							? { critical: { task: critical, network, name: taskName } }
+							: {}),
 					};
 				},
 				onOpenNote: (path, event) => {
@@ -406,14 +784,52 @@ export class BasesGanttView extends BasesView {
 				},
 				onExactDateUpdate: (taskId, boundary, type) =>
 					writer.onExactDateUpdate(taskId, boundary, type),
-				onRemoveDependency: removeDependency,
+				onRemoveDependency: (successorId, { targetId, type }) =>
+					this.relations.save({ predecessorId: targetId, successorId, type }, "remove"),
 			});
+		const { actualStart, actualEnd } = tracking;
+		const mayEditActual =
+			dual &&
+			editableFields.has("actualStart") &&
+			editableFields.has("actualEnd") &&
+			Boolean(actualStart && actualEnd && actualStart !== actualEnd) &&
+			scheduleTypes.actualStart === "date" &&
+			scheduleTypes.actualEnd === "date";
+		const today = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+			.toISOString()
+			.slice(0, 10);
+		const actualBars = dual
+			? nativeActualBars(
+					trackSchedules,
+					tracking.showPerformance,
+					today,
+					(id) => mayEditActual && !phaseIds.has(id),
+				)
+			: undefined;
+		const nativeActualIds = new Set(Object.keys(actualBars ?? {}));
+		const saveActualRange = (id: string, start: string, end: string): void => {
+			if (this.currentOptions === options && actualStart && actualEnd && end <= today)
+				void writer.onActualRange(id, actualStart, start, actualEnd, end);
+		};
 		const model: GanttChartModel = {
 			tasks: chartTasks,
 			unscheduledCount: mapped.unscheduled.length,
 			rowHeight: options.rowHeight,
 			props: {
 				defaultScale: options.scale,
+				...(dual
+					? {
+							barHeight: 26,
+							secondaryBars: actualBars,
+							onSecondaryBarChange: (id, dates) => {
+								if (!actualBars?.[id]?.editable) return;
+								const start = writeGanttDate(dates.startDate, "date", "start");
+								const end = writeGanttDate(dates.endDate, "date", "end");
+								if (start && end) saveActualRange(id, start, end);
+							},
+						}
+					: {}),
+				rowHeight: options.rowHeight,
 				readOnly: options.readOnly,
 				hierarchy: options.phases,
 				showTaskList: options.showTaskList,
@@ -423,7 +839,7 @@ export class BasesGanttView extends BasesView {
 				formats,
 				showRowNumbers: options.showRowNumbers,
 				showDetail: options.showDetail,
-				showTooltip: options.showTooltip,
+				showTooltip: options.showTooltip && !tracking.enabled,
 				...(options.showDetail ? { renderDetail } : {}),
 				showNonWorkingDays: options.showNonWorkingDays,
 				workingWeekdays: options.workingWeekdays
@@ -436,42 +852,70 @@ export class BasesGanttView extends BasesView {
 					.filter(Boolean),
 				firstDayOfWeek: options.firstDayOfWeek,
 				zoomOnWheel: options.zoomOnWheel,
-				infiniteScroll: options.infiniteScroll,
+				infiniteScroll: tracking.enabled || options.infiniteScroll,
+				...(tracking.enabled ? { onRangeChange: scheduleRangeHandler(this.containerEl) } : {}),
 				...(options.scrollToToday ? { initialScrollTo: "today" as const } : {}),
 				allowMove:
 					editable && options.allowMove && writable(options.start) && Boolean(this.mutations.date),
 				allowResize:
 					editable && options.allowResize && writable(options.end) && Boolean(this.mutations.date),
-				allowProgressChange:
-					editable &&
-					options.allowProgress &&
-					writable(options.progress) &&
-					Boolean(this.mutations.property),
-				allowLinkCreate:
-					editable &&
-					options.allowLinkCreate &&
-					writable(options.dependsOn) &&
-					Boolean(this.mutations.dependency),
-				allowLinkDelete:
-					editable &&
-					options.allowLinkDelete &&
-					writable(options.dependsOn) &&
-					Boolean(this.mutations.dependency),
+				allowProgressChange: canEditProgress,
+				showProgressLabel: options.showProgress,
+				editProgressOnBar: options.showProgress && canEditProgress,
+				allowLinkCreate: editable && options.allowLinkCreate && Boolean(this.mutations.dependency),
+				allowLinkDelete: editable && options.allowLinkDelete && Boolean(this.mutations.dependency),
 				allowReorder:
 					editable &&
 					options.allowReorder &&
 					(writable(options.order) || writable(options.parent)) &&
 					Boolean(this.mutations.property),
 				allowTaskCreate: canAddTask,
-				onTasksChange: (tasks) => void writer.onTasksChange(tasks),
-				onDependencyCreate: (change) => writer.onDependencyCreate(change),
-				onDependencyDelete: (change) => writer.onDependencyDelete(change),
-				onTaskMove: (change) => writer.onTaskMove(change),
-				onTaskCreate: (draft) => void writer.onTaskCreate(draft),
+				onTasksChange: (tasks) => {
+					if (!this.currentOptions?.tracking.conflict) void writer.onTasksChange(tasks);
+				},
+				onDependencyCreate: (change) => this.relations.fromChart(change, "add"),
+				onDependencyDelete: (change) => this.relations.fromChart(change, "remove"),
+				onTaskMove: (change) =>
+					!this.currentOptions?.tracking.conflict && writer.onTaskMove(change),
+				onTaskCreate: (draft) => {
+					if (!this.currentOptions?.tracking.conflict) void writer.onTaskCreate(draft);
+				},
 			},
 		};
 		this.lastModel = model;
 		this.chart.update(model);
+		if (tracking.enabled && options.showTooltip)
+			this.clearHover = mountScheduleHover(
+				this.containerEl,
+				mapped.schedules,
+				tracking.comparison,
+				taskNames,
+				new Map(
+					chartTasks.map((task) => [
+						task.id,
+						task.dependencies
+							?.map((dep) => dep.type + " · " + (taskNames.get(dep.targetId) ?? dep.targetId))
+							.join(", ") ?? "",
+					]),
+				),
+				tracking.showPerformance,
+			);
+		if (tracking.enabled)
+			this.clearTracks = mountScheduleTracks(this.containerEl, trackSchedules, {
+				...tracking,
+				showProgress: false,
+				nativeActualIds,
+				showForecast: dual && tracking.showForecast,
+				taskNames,
+			});
+		if (mayEditActual) {
+			const allowed = new Map(
+				[...mapped.schedules].filter(
+					([id, input]) => !nativeActualIds.has(id) && !phaseIds.has(id) && !input.milestone,
+				),
+			);
+			this.clearGestures = mountActualGestures(this.containerEl, allowed, saveActualRange);
+		}
 		if (this.activeScale === null) this.activeScale = options.scale;
 		else if (this.activeScale !== options.scale) {
 			this.activeScale = options.scale;
@@ -564,7 +1008,14 @@ export class BasesGanttView extends BasesView {
 			entries,
 			order: visibleProperties,
 			groupKeys,
-			config: { ...options },
+			config: {
+				...options,
+				tracking: JSON.stringify(options.tracking),
+				minute:
+					options.tracking.enabled && !options.tracking.cutoff
+						? Math.floor(Date.now() / 60000)
+						: undefined,
+			},
 		};
 	}
 
@@ -586,21 +1037,22 @@ export class BasesGanttView extends BasesView {
 			const value = property ? entry.values.get(property) : undefined;
 			return value?.kind === "date" && value.hasTime ? "datetime" : "date";
 		};
-		const stored = (value: NormalizedValue | undefined): unknown => {
-			if (!value || value.kind === "missing") return undefined;
-			if (value.kind === "list")
-				return value.items.map((item) => stored(item)).filter((item) => item !== undefined);
-			if (value.kind === "link") return wikiLinkText(value.target);
-			if (
-				value.kind === "text" ||
-				value.kind === "date" ||
-				value.kind === "number" ||
-				value.kind === "boolean"
-			)
-				return value.value;
-			if (value.kind === "file") return value.path;
-			return undefined;
-		};
+		const dependencyStorage = (property: string | null): "list" | "text" =>
+			property && PropertyTypeService.getObsidianPropertyType(property, this.app) === "text"
+				? "text"
+				: "list";
+		const typedLinks: GanttMutationPlanOptions["typedLinks"] = {};
+		for (const type of ["SS", "FF", "SF"] as const) {
+			const property = relationProperty(options, type);
+			if (property)
+				typedLinks[type] = {
+					id: property,
+					storage: dependencyStorage(property),
+					current: new Map(
+						entries.map((entry) => [entry.path, this.storedProperty(entry, property)]),
+					),
+				};
+		}
 		return {
 			...(options.start ? { start: { id: options.start, type: dateType(options.start) } } : {}),
 			...(options.end ? { end: { id: options.end, type: dateType(options.end) } } : {}),
@@ -610,10 +1062,8 @@ export class BasesGanttView extends BasesView {
 			dependsOn: options.dependsOn ?? undefined,
 			// A List-type property cannot read several links back from one text value, so lists are the
 			// default; only a property Obsidian types as plain text keeps the comma-string shape.
-			dependsStorage: (options.dependsOn &&
-			PropertyTypeService.getObsidianPropertyType(options.dependsOn, this.app) === "text"
-				? "text"
-				: "list") as "text" | "list",
+			dependsStorage: dependencyStorage(options.dependsOn),
+			typedLinks,
 			dateTypes: new Map(
 				entries.map((entry) => [
 					entry.path,
@@ -630,13 +1080,14 @@ export class BasesGanttView extends BasesView {
 				}),
 			),
 			currentDependsOn: new Map(
-				entries.map((entry) => [
-					entry.path,
-					stored(options.dependsOn ? entry.values.get(options.dependsOn) : undefined),
-				]),
+				entries.map(
+					(entry) => [entry.path, this.storedProperty(entry, options.dependsOn)] as const,
+				),
 			),
-			resolveLink: (target: string) =>
-				this.app.metadataCache.getFirstLinkpathDest(target, "")?.path ?? null,
+			resolveLink: (target: string, sourcePath?: string) =>
+				sourcePath
+					? (this.app.metadataCache.getFirstLinkpathDest(target, sourcePath)?.path ?? null)
+					: null,
 			// Write links the way Obsidian would (shortest path, per the vault's link settings), not as
 			// full vault paths. Anything but a wikilink falls back to one, since parsing reads wikilinks.
 			formatLink: (targetPath: string, sourcePath: string) => {
@@ -646,6 +1097,88 @@ export class BasesGanttView extends BasesView {
 				return /^[[[^[]]+]]$/.test(generated) ? generated : toGanttWikiLink(targetPath);
 			},
 		};
+	}
+
+	/** Plan dates and links as written in the notes, in one form for every comparison. */
+	private storedPlans(
+		entries: readonly EntrySnapshot[],
+		options: GanttOptions,
+	): Map<string, StoredPlan> {
+		const date = (entry: EntrySnapshot, property: string | null, boundary: "start" | "end") => {
+			const raw = this.storedProperty(entry, property);
+			if (typeof raw !== "string") return undefined;
+			const type = /\d[T ]\d/.test(raw) ? "datetime" : "date";
+			const chart = readGanttDate(raw, type, boundary);
+			return (chart && writeGanttDate(chart, type, boundary)) || undefined;
+		};
+		return new Map(
+			entries.map((entry) => {
+				const links = parseGanttDependencies(
+					{
+						FS: this.storedProperty(entry, options.dependsOn),
+						SS: this.storedProperty(entry, options.dependsOnSS),
+						FF: this.storedProperty(entry, options.dependsOnFF),
+						SF: this.storedProperty(entry, options.dependsOnSF),
+					},
+					(target) => this.app.metadataCache.getFirstLinkpathDest(target, entry.path)?.path ?? null,
+				);
+				return [
+					entry.path,
+					{
+						start: date(entry, options.start, "start"),
+						end: date(entry, options.end, "end"),
+						links: links
+							.map((link) => `${link.type}:${link.targetId}`)
+							.sort()
+							.join("|"),
+					},
+				];
+			}),
+		);
+	}
+
+	/** Reads what Bases and the notes hold now, which a held refresh has not rendered yet. */
+	private readStored(ids: readonly string[]): ReadonlyMap<string, StoredPlan> {
+		const options = this.currentOptions;
+		if (!options || !this.data?.groupedData) return new Map();
+		const wanted = new Set(ids);
+		const entries = createEntrySnapshotGroups(
+			this.data.groupedData,
+			ganttRequestedProperties(options, []),
+		)
+			.flatMap((group) => group.entries)
+			.filter((entry) => wanted.has(entry.path));
+		return this.storedPlans(entries, options);
+	}
+
+	private async confirmShift(plan: ShiftPlan, noteCount: number): Promise<ShiftChoice> {
+		// The writer keeps the unshifted tasks until the choice is made.
+		const before = this.writer?.tasks ?? [];
+		const { criticalInput } = this.shiftState;
+		const changed = [...plan.directIds, ...plan.shifts.map((shift) => shift.id)];
+		const impact = criticalInput
+			? compareCriticalPath(criticalInput(before), criticalInput(plan.tasks), changed)
+			: null;
+		const text = scheduleText(this.currentOptions?.tracking.indonesian ?? false);
+		const preview = buildShiftPreview(before, plan, noteCount, impact, text);
+		this.shiftDialog = openShiftConfirm(this.app, preview, text.shift);
+		try {
+			return await this.shiftDialog.result;
+		} finally {
+			this.shiftDialog = null;
+		}
+	}
+
+	/** The note's own text: Bases reports normalized links without aliases. */
+	private storedProperty(entry: EntrySnapshot, property: string | null): unknown {
+		if (!property) return undefined;
+		const file = this.app.vault.getAbstractFileByPath(entry.path);
+		const frontmatter =
+			file instanceof TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter : undefined;
+		const key = property.slice("note.".length);
+		return frontmatter && Object.hasOwn(frontmatter, key)
+			? frontmatter[key]
+			: storedValue(entry.values.get(property));
 	}
 
 	private async createTask(
@@ -686,6 +1219,19 @@ export class BasesGanttView extends BasesView {
 	}
 
 	onunload(): void {
+		this.scheduleEditsActive = false;
+		this.writer?.dispose();
+		this.shiftDialog?.close();
+		this.shiftDialog = null;
+		this.relations.close();
+		this.scheduleSaveQueues.clear();
+		if (this.refreshTimer !== undefined) this.runtime.win.clearTimeout(this.refreshTimer);
+		this.clearGestures?.();
+		this.clearGestures = undefined;
+		this.clearTracks?.();
+		this.clearHover?.();
+		if (this.currentOptions)
+			scheduleLegend(this.legend, { ...this.currentOptions.tracking, enabled: false }, () => {});
 		this.runtime.dispose();
 		this.containerEl.removeClass("unimian-gantt");
 		this.containerEl.replaceChildren();

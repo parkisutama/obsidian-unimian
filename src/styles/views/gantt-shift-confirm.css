@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Parkis Utama */
+
+.unimian-shift-confirm .modal-content {
+	display: flex;
+	flex-direction: column;
+	max-block-size: min(80vh, 48rem);
+	color: var(--text-normal);
+}
+
+.unimian-shift-confirm__details {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	overflow: auto;
+}
+
+.unimian-shift-confirm__table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.unimian-shift-confirm__table th,
+.unimian-shift-confirm__table td {
+	padding: var(--size-2-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+	text-align: start;
+	vertical-align: top;
+}
+
+.unimian-shift-confirm__section {
+	margin-block-start: var(--size-4-3);
+}
+
+.unimian-shift-confirm__impact,
+.unimian-shift-confirm__hint {
+	color: var(--text-muted);
+}
+
+.unimian-shift-confirm__actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--size-2-2);
+	padding-block-start: var(--size-4-3);
+}

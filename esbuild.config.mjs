@@ -44,6 +44,8 @@ const FIRST_PARTY_CSS = [
 	"src/styles/views/calendar.css",
 	"src/styles/views/timeline.css",
 	"src/styles/views/gantt.css",
+	"src/styles/views/gantt-controls.css",
+	"src/styles/views/gantt-shift-confirm.css",
 	"src/styles/views/sticky-note.css",
 ].map((p) => path.resolve(p));
 
