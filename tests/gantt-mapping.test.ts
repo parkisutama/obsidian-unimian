@@ -210,6 +210,14 @@ describe("Bases to Gantt task mapping (GBETA-008)", () => {
 		expect(schema).toContain('"key":"ganttDependencyFS","displayName":"Depends on"');
 	});
 
+	it("labels additional dependency types as read only", () => {
+		const schema = JSON.stringify(getGanttViewOptions({} as never));
+		expect(schema).toContain("Start to start (read only)");
+		expect(schema).toContain("Finish to finish (read only)");
+		expect(schema).toContain("Start to finish (read only)");
+		expect(schema).not.toContain("display only");
+	});
+
 	it("uses basename, supplies one scale step for missing end, and lists missing-start entries", () => {
 		const result = mapSnapshotsToGanttTasks(
 			[
@@ -629,6 +637,101 @@ describe("Schedule tracking options", () => {
 		const phase = result.tasks.find((item) => item.id === "Phase.md");
 		expect(phase?.className).toBeUndefined();
 		if (phase) expect(phase).toMatchObject({ startDate: "2026-03-11", endDate: "2026-03-13" });
+	});
+
+	it("keeps links on undated phases for checks and records undated leaf links", () => {
+		const result = mapSnapshotsToGanttTasks(
+			[
+				group([
+					snapshot("Phase.md", { "note.depends": link("A") }),
+					snapshot("Child.md", {
+						"note.parent": link("Phase"),
+						"note.start": date("2026-03-02"),
+					}),
+					snapshot("A.md", { "note.start": date("2026-03-01") }),
+					snapshot("Undated.md", {
+						"note.parent": link("Phase"),
+						"note.depends": link("A"),
+					}),
+				]),
+			],
+			options({
+				ganttStart: "note.start",
+				ganttParent: "note.parent",
+				ganttDependencyFS: "note.depends",
+			}),
+			{
+				...services,
+				resolveLink: (target: string) =>
+					target === "Missing" ? null : services.resolveLink(target),
+			},
+		);
+		expect(result.phaseDependencies.get("Phase.md")).toEqual([{ targetId: "A.md", type: "FS" }]);
+		expect(result.undated.get("Undated.md")).toEqual({
+			dependencies: [{ targetId: "A.md", type: "FS" }],
+			parentId: "Phase.md",
+		});
+		expect(result.tasks.find((item) => item.id === "Phase.md")?.dependencies).toBeUndefined();
+		expect(result.unresolved).toEqual([]);
+	});
+
+	it("keeps links of a dated phase on its chart task and treats a phase without a row as undated", () => {
+		const result = mapSnapshotsToGanttTasks(
+			[
+				group([
+					snapshot("Dated.md", {
+						"note.start": date("2026-03-01"),
+						"note.depends": link("A"),
+					}),
+					snapshot("Child.md", {
+						"note.parent": link("Dated"),
+						"note.start": date("2026-03-02"),
+					}),
+					snapshot("Empty.md", { "note.parent": link("Dated"), "note.depends": link("A") }),
+					snapshot("Waiting.md", { "note.parent": link("Empty") }),
+					snapshot("A.md", { "note.start": date("2026-03-01") }),
+				]),
+			],
+			options({
+				ganttStart: "note.start",
+				ganttParent: "note.parent",
+				ganttDependencyFS: "note.depends",
+			}),
+			services,
+		);
+		const toA = [{ targetId: "A.md", type: "FS" }];
+		expect(result.tasks.find((item) => item.id === "Dated.md")?.dependencies).toEqual(toA);
+		expect(result.phaseDependencies.size).toBe(0);
+		expect(result.undated.get("Empty.md")).toEqual({ dependencies: toA, parentId: "Dated.md" });
+		expect(result.undated.get("Waiting.md")?.parentId).toBe("Dated.md");
+	});
+
+	it("reports unresolved links on undated phase notes but not childless undated notes", () => {
+		const result = mapSnapshotsToGanttTasks(
+			[
+				group([
+					snapshot("Phase.md", { "note.depends": link("Missing") }),
+					snapshot("Child.md", {
+						"note.parent": link("Phase"),
+						"note.start": date("2026-03-02"),
+					}),
+					snapshot("Orphan.md", { "note.depends": link("Missing") }),
+				]),
+			],
+			options({
+				ganttStart: "note.start",
+				ganttParent: "note.parent",
+				ganttDependencyFS: "note.depends",
+			}),
+			{
+				...services,
+				resolveLink: (target: string) =>
+					target === "Missing" ? null : services.resolveLink(target),
+			},
+		);
+		expect(result.unresolved).toEqual([{ path: "Phase.md", target: "Missing" }]);
+		expect(result.phaseDependencies.size).toBe(0);
+		expect(result.undated.get("Orphan.md")?.dependencies).toEqual([]);
 	});
 
 	it("preserves missing commitments and unscheduled evidence", () => {

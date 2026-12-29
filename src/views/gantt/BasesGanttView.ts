@@ -17,8 +17,12 @@ import {
 	computeDependencyStatus,
 	dependencyStatusOf,
 } from "../../core/gantt/dependencyStatus";
+import { findMissingPredecessors } from "../../core/gantt/linkCoverage";
+import { rollUpPhaseDates } from "../../core/gantt/phaseRollup";
+import { parseGanttProgress } from "../../core/gantt/progress";
 import { type ScheduleField, validateScheduleEdit } from "../../core/gantt/scheduleEvidence";
 import { withScheduleCutoff } from "../../core/gantt/scheduleTracking";
+import { buildTaskFacts } from "../../core/gantt/taskFacts";
 import { resolvePrettyPropertiesColor } from "../../integrations/PrettyPropertiesAdapter";
 import type UnimianPlugin from "../../main";
 import {
@@ -299,12 +303,23 @@ export class BasesGanttView extends BasesView {
 			);
 		}
 		// Blocking is Depends on read from the other side: derived here, never stored.
-		const dependencyStatus = computeDependencyStatus(mapped.tasks, {
-			trackCompletion: Boolean(options.progress),
-		});
-		const chartTasks = annotateDependencyStatus(mapped.tasks, dependencyStatus);
 		const phaseIds = new Set(
-			chartTasks.map((task) => task.parentId).filter((id): id is string => id !== null),
+			mapped.tasks.map((task) => task.parentId).filter((id): id is string => id !== null),
+		);
+		// For checks only: phase ranges as shown, plus the links of undated phase notes. The chart and the
+		// writer keep the mapped tasks.
+		const checkTasks = rollUpPhaseDates([...mapped.tasks], phaseIds, mapped.fixedStart).map(
+			(task) => {
+				const dependencies = mapped.phaseDependencies.get(task.id);
+				return dependencies ? { ...task, dependencies: [...dependencies] } : task;
+			},
+		);
+		const progress = new Map(
+			entries.map((entry) => {
+				const value = options.progress ? entry.values.get(options.progress) : undefined;
+				const raw = value?.kind === "number" || value?.kind === "text" ? value.value : undefined;
+				return [entry.path, parseGanttProgress(raw) ?? 0];
+			}),
 		);
 		const trackSchedules = new Map(
 			[...mapped.schedules].map(([id, input]) => [
@@ -312,7 +327,21 @@ export class BasesGanttView extends BasesView {
 				phaseIds.has(id) ? { ...input, milestone: undefined } : input,
 			]),
 		);
+		const facts = buildTaskFacts(checkTasks, trackSchedules, progress, {
+			actualStartMapped: Boolean(tracking.enabled && tracking.actualStart),
+		});
+		const missingPredecessors = findMissingPredecessors(
+			checkTasks,
+			new Set(mapped.unscheduled.map((entry) => entry.path)),
+			mapped.unresolved,
+		);
+		const dependencyStatus = computeDependencyStatus(checkTasks, {
+			trackCompletion: Boolean(options.progress || (tracking.enabled && tracking.actualEnd)),
+			facts,
+		});
+		const chartTasks = annotateDependencyStatus(mapped.tasks, dependencyStatus);
 		const taskNames = new Map(chartTasks.map((task) => [task.id, task.name]));
+		const checkTaskById = new Map(checkTasks.map((task) => [task.id, task]));
 		const freshCycles = mapped.cycles.filter((path) => !this.reportedCycles.has(path));
 		if (freshCycles.length) {
 			freshCycles.forEach((path) => {
@@ -590,9 +619,15 @@ export class BasesGanttView extends BasesView {
 						blocks: status.blocks.map((blockedId) => ({
 							id: blockedId,
 							name: taskNames.get(blockedId) ?? blockedId,
+							types: (checkTaskById.get(blockedId)?.dependencies ?? [])
+								.filter((dependency) => dependency.targetId === id)
+								.map((dependency) => dependency.type),
 						})),
 						incomplete: status.incomplete.length,
-						conflicts: status.conflicts.length,
+						conflicts: status.violations.length,
+						dependencies: checkTaskById.get(id)?.dependencies ?? [],
+						violations: status.violations,
+						missing: missingPredecessors.get(id) ?? [],
 					};
 				},
 				onOpenNote: (path, event) => {

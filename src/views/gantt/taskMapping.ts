@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
-import type { Task } from "@jaeungkim/gantt-chart";
+import type { Task, TaskDependency } from "@jaeungkim/gantt-chart";
 import type { EntrySnapshot } from "../../core/entries/EntrySnapshot";
 import type { NormalizedValue } from "../../core/entries/NormalizedValue";
 import { readGanttDate } from "../../core/gantt/dates";
 import { parseGanttDependencies, wikiLinkText } from "../../core/gantt/dependencies";
+import type { UndatedNote } from "../../core/gantt/linkCoverage";
 import { buildPhaseTree, type PhaseGroup, type PhaseInput } from "../../core/gantt/phases";
 import { parseGanttProgress } from "../../core/gantt/progress";
 import type { MilestoneKind, ScheduleInput } from "../../core/gantt/scheduleTracking";
@@ -29,6 +30,10 @@ export interface GanttMappingResult {
 	unscheduled: EntrySnapshot[];
 	fixedStart: ReadonlySet<string>;
 	cycles: string[];
+	/** Links stored on undated phase notes, keyed by their drawn phase row. */
+	phaseDependencies: ReadonlyMap<string, readonly TaskDependency[]>;
+	/** Undated notes without a chart row. */
+	undated: ReadonlyMap<string, UndatedNote>;
 	/** Depends on links that name no note in the vault (links to notes filtered out of the Base are not listed). */
 	unresolved: GanttUnresolvedLink[];
 }
@@ -130,6 +135,22 @@ export function mapSnapshotsToGanttTasks(
 	// A note with child tasks is drawn as a phase, whatever its category.
 	const phaseIds = new Set(phaseTree.nodes.map((node) => node.parentId));
 	const unresolved: GanttUnresolvedLink[] = [];
+	const phaseDependencies = new Map<string, readonly TaskDependency[]>();
+	const undated = new Map<string, UndatedNote>();
+
+	const dependenciesFor = (entry: EntrySnapshot, reportUnresolved: boolean) => {
+		const dependency = (id: string | null) => rawDependency(id ? entry.values.get(id) : undefined);
+		return parseGanttDependencies(
+			{
+				FS: dependency(options.dependsOn),
+				SS: dependency(options.dependsOnSS),
+				FF: dependency(options.dependsOnFF),
+				SF: dependency(options.dependsOnSF),
+			},
+			(target) => services.resolveLink(target, entry.path)?.path ?? null,
+			reportUnresolved ? (target) => unresolved.push({ path: entry.path, target }) : undefined,
+		);
+	};
 
 	for (const entry of entries) {
 		const tracking = options.tracking;
@@ -176,15 +197,15 @@ export function mapSnapshotsToGanttTasks(
 		const fixedMilestone =
 			drawnMilestone && (!startValue || startValue.kind === "missing") && endValue?.kind === "date";
 		const startDate = fixedMilestone ? endValue : startValue;
-		if (startDate?.kind !== "date") {
+		const dateType = startDate?.kind === "date" && startDate.hasTime ? "datetime" : "date";
+		const startSource = startDate?.kind === "date" ? startDate.value : null;
+		const start = startSource === null ? null : readGanttDate(startSource, dateType, "start");
+		if (startSource === null || !start) {
 			unscheduled.push(entry);
-			continue;
-		}
-		const dateType = startDate.hasTime ? "datetime" : "date";
-		const startSource = startDate.value;
-		const start = readGanttDate(startSource, dateType, "start");
-		if (!start) {
-			unscheduled.push(entry);
+			undated.set(entry.path, {
+				dependencies: dependenciesFor(entry, phaseIds.has(entry.path)),
+				parentId: phaseById.get(entry.path)?.parentId ?? null,
+			});
 			continue;
 		}
 		let end =
@@ -197,17 +218,7 @@ export function mapSnapshotsToGanttTasks(
 				dateType === "date"
 					? readGanttDate(startSource, "date", "end")!
 					: addScaleStep(start, options.scale);
-		const dependency = (id: string | null) => rawDependency(id ? entry.values.get(id) : undefined);
-		const dependencies = parseGanttDependencies(
-			{
-				FS: dependency(options.dependsOn),
-				SS: dependency(options.dependsOnSS),
-				FF: dependency(options.dependsOnFF),
-				SF: dependency(options.dependsOnSF),
-			},
-			(target) => services.resolveLink(target, entry.path)?.path ?? null,
-			(target) => unresolved.push({ path: entry.path, target }),
-		);
+		const dependencies = dependenciesFor(entry, true);
 		const formulaDates = Boolean(
 			options.start?.startsWith("formula.") || options.end?.startsWith("formula."),
 		);
@@ -261,6 +272,18 @@ export function mapSnapshotsToGanttTasks(
 			allowReorder: false,
 		});
 	}
+	for (const [id, note] of undated) {
+		// An undated phase gets its row from its children. Its links stay off the chart task, because a
+		// shift would otherwise treat the row as a dated note.
+		if (tasks.has(id)) {
+			if (note.dependencies.length) phaseDependencies.set(id, note.dependencies);
+			undated.delete(id);
+			continue;
+		}
+		let parentId = note.parentId;
+		while (parentId && !tasks.has(parentId)) parentId = phaseById.get(parentId)?.parentId ?? null;
+		undated.set(id, { ...note, parentId });
+	}
 	return {
 		schedules,
 		tasks: [...tasks.values()].sort((a, b) => compareSequence(a.sequence, b.sequence)),
@@ -268,5 +291,7 @@ export function mapSnapshotsToGanttTasks(
 		fixedStart,
 		cycles: phaseTree.cycles,
 		unresolved,
+		phaseDependencies,
+		undated,
 	};
 }

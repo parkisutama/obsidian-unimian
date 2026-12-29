@@ -243,9 +243,9 @@ export function getGanttViewOptions(config: BasesViewConfig): BasesAllOptions[] 
 				property("ganttProgress", "Progress"),
 				property("ganttColorBy", "Color by"),
 				property("ganttDependencyFS", "Depends on"),
-				property("ganttDependencySS", "Start to start (display only)"),
-				property("ganttDependencyFF", "Finish to finish (display only)"),
-				property("ganttDependencySF", "Start to finish (display only)"),
+				property("ganttDependencySS", "Start to start (read only)"),
+				property("ganttDependencyFF", "Finish to finish (read only)"),
+				property("ganttDependencySF", "Start to finish (read only)"),
 			],
 		},
 		{

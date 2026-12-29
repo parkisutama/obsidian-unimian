@@ -787,6 +787,11 @@
 	color: var(--text-muted);
 }
 
+.unimian-gantt .unimian-gantt-detail__dependency-result {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
 .unimian-gantt .gantt-secondary-bar.unimian-native-actual {
 	background: var(--color-base-50);
 	color: var(--text-normal);

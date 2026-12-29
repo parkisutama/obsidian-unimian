@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
-import type { GanttHandle, GanttSecondaryBarChange } from "@jaeungkim/gantt-chart";
+import type {
+	GanttDetailRenderProps,
+	GanttHandle,
+	GanttSecondaryBarChange,
+} from "@jaeungkim/gantt-chart";
 import type { ComponentChild, VNode } from "preact";
 import { render as renderPreact } from "preact/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +18,14 @@ import {
 } from "../src/views/gantt";
 import { localTodayOffsetPx } from "../src/views/gantt/BasesGanttView";
 import type { ChartRender } from "../src/views/gantt/chartHost";
-import { DateValue, notices, StringValue } from "./fixtures/obsidian";
+import {
+	DateValue,
+	LinkValue,
+	NumberValue,
+	notices,
+	StringValue,
+	Value,
+} from "./fixtures/obsidian";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -26,6 +37,7 @@ interface Harness {
 	openLinkText: ReturnType<typeof vi.fn>;
 	handle: { [K in keyof GanttHandle]: ReturnType<typeof vi.fn> };
 	setConfig(key: string, value: unknown): void;
+	filterEntries(paths: readonly string[]): void;
 	/** Simulates Bases delivering a new result set (new group objects) for the same entries. */
 	refreshData(): void;
 }
@@ -33,8 +45,9 @@ interface Harness {
 function mount(
 	configOverrides: Record<string, unknown> = {},
 	mutations: GrantedMutations = {},
-	entryValues: Record<string, DateValue | StringValue | null> = {},
+	entryValues: Record<string, Value | null> = {},
 	propertyTypes: Record<string, string> = {},
+	extraEntries: Array<{ path: string; values: Record<string, Value | null> }> = [],
 ): Harness {
 	const host = document.createElement("div");
 	document.body.appendChild(host);
@@ -62,31 +75,43 @@ function mount(
 			container.appendChild(marker);
 		}
 	};
-	const entry: {
-		file: {
-			path: string;
-			basename: string;
-			extension: string;
-			parent: null;
-			stat: { ctime: number; mtime: number };
+	const makeEntry = (path: string, valuesForEntry: Record<string, Value | null>) => {
+		const entry: {
+			file: {
+				path: string;
+				basename: string;
+				extension: string;
+				parent: null;
+				stat: { ctime: number; mtime: number };
+			};
+			getValue(id: string): Value | null;
+		} = {
+			file: {
+				path,
+				basename: path.replace(/\.md$/, "").split("/").at(-1)!,
+				extension: "md",
+				parent: null,
+				stat: { ctime: 1, mtime: 2 },
+			},
+			getValue: () => null,
 		};
-		getValue(id: string): DateValue | StringValue | null;
-	} = {
-		file: {
-			path: "A.md",
-			basename: "A",
-			extension: "md",
-			parent: null,
-			stat: { ctime: 1, mtime: 2 },
-		},
-		getValue: () => null,
+		entry.getValue = (id: string) =>
+			valuesForEntry[id] ??
+			(id === "note.start" && path === "A.md" ? new DateValue("2026-01-01") : null);
+		return entry;
 	};
+	const entries = [
+		makeEntry("A.md", entryValues),
+		...extraEntries.map(({ path, values: valuesForEntry }) => makeEntry(path, valuesForEntry)),
+	];
 	const values: Record<string, unknown> = { ganttStart: "note.start", ...configOverrides };
-	entry.getValue = (id: string) =>
-		entryValues[id] ?? (id === "note.start" ? new DateValue("2026-01-01") : null);
 	const openLinkText = vi.fn().mockResolvedValue(undefined);
 	const app = {
-		metadataCache: { getFirstLinkpathDest: () => null },
+		metadataCache: {
+			getFirstLinkpathDest: (target: string) =>
+				entries.find((item) => item.file.path === target || item.file.path === `${target}.md`)
+					?.file ?? null,
+		},
 		vault: { getAbstractFileByPath: () => null },
 		workspace: { openLinkText },
 		metadataTypeManager: {
@@ -107,7 +132,7 @@ function mount(
 			getOrder: () => (values.__order as string[] | undefined) ?? [],
 			getDisplayName: (id: string) => (id === "note.owner" ? "Owner" : id),
 		},
-		data: { groupedData: [{ entries: [entry], hasKey: () => false }] },
+		data: { groupedData: [{ entries, hasKey: () => false }] },
 	};
 	const plugin = { app, settings: { valueStyles: {} } };
 	const view = new BasesGanttView(
@@ -128,9 +153,14 @@ function mount(
 		setConfig: (key, value) => {
 			values[key] = value;
 		},
+		filterEntries: (paths) => {
+			const included = new Set(paths);
+			for (let index = entries.length - 1; index >= 0; index--)
+				if (!included.has(entries[index]!.file.path)) entries.splice(index, 1);
+		},
 		refreshData: () => {
 			(view as unknown as { data: unknown }).data = {
-				groupedData: [{ entries: [entry], hasKey: () => false }],
+				groupedData: [{ entries, hasKey: () => false }],
 			};
 		},
 	};
@@ -151,6 +181,346 @@ describe("Gantt skeleton (GBETA-004)", () => {
 		expect(BASES_GANTT_VIEW_ID).toBe("unimian-gantt");
 		expect(registration.name).toBe("Gantt");
 		expect(registration.factory).toBeTypeOf("function");
+	});
+
+	it("marks an FF conflict without sending check-only phase dates to the chart", () => {
+		const harness = mount(
+			{ ganttEnd: "note.end", ganttDependencyFF: "note.ff" },
+			{},
+			{
+				"note.start": new DateValue("2026-01-01"),
+				"note.end": new DateValue("2026-01-05"),
+			},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.end": new DateValue("2026-01-04"),
+						"note.ff": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const tasks = lastProps(harness).tasks as Array<Record<string, unknown>>;
+		expect(tasks.find((task) => task.id === "B.md")?.className).toContain("unimian-gantt-conflict");
+		expect(tasks.find((task) => task.id === "A.md")).toMatchObject({
+			startDate: "2026-01-01",
+			endDate: "2026-01-06",
+		});
+		harness.view.onunload();
+	});
+
+	it("keeps rolled-up phase dates out of the chart and writer baseline", () => {
+		const harness = mount(
+			{
+				ganttEnd: "note.end",
+				ganttParent: "note.parent",
+				ganttDependencyFS: "note.depends",
+				ganttWritePhaseDates: true,
+			},
+			{},
+			{
+				"note.start": new DateValue("2026-03-01"),
+				"note.end": new DateValue("2026-03-05"),
+			},
+			{},
+			[
+				{
+					path: "Phase.md",
+					values: {
+						"note.start": new DateValue("2026-03-01"),
+						"note.end": new DateValue("2026-03-31"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+				{
+					path: "Child.md",
+					values: {
+						"note.start": new DateValue("2026-03-02"),
+						"note.end": new DateValue("2026-03-05"),
+						"note.parent": new LinkValue("Phase"),
+					},
+				},
+			],
+		);
+		const chartPhase = (lastProps(harness).tasks as Array<Record<string, unknown>>).find(
+			(task) => task.id === "Phase.md",
+		)!;
+		const writer = (
+			harness.view as unknown as { writer: { tasks: Array<Record<string, unknown>> } }
+		).writer;
+		expect(chartPhase).toMatchObject({
+			startDate: "2026-03-01",
+			endDate: "2026-04-01",
+			className: "unimian-gantt-conflict",
+		});
+		expect(chartPhase.dependencies).toEqual([{ targetId: "A.md", type: "FS" }]);
+		expect(writer.tasks.find((task) => task.id === "Phase.md")).toMatchObject({
+			startDate: "2026-03-01",
+			endDate: "2026-04-01",
+		});
+		expect(writer.tasks).toEqual(lastProps(harness).tasks);
+		harness.view.onunload();
+	});
+
+	it("never calls mutation capabilities while loading, refreshing, or filtering", () => {
+		const mutations = {
+			date: { updateRange: vi.fn(), updateExactDate: vi.fn() },
+			property: { setProperty: vi.fn(), setProperties: vi.fn() },
+			dependency: { setDependencies: vi.fn() },
+			fileCreate: { createNote: vi.fn() },
+		};
+		const harness = mount({}, mutations, {}, {}, [
+			{ path: "B.md", values: { "note.start": new DateValue("2026-01-02") } },
+		]);
+		harness.refreshData();
+		harness.view.onDataUpdated();
+		harness.filterEntries(["A.md"]);
+		harness.refreshData();
+		harness.view.onDataUpdated();
+		for (const spy of Object.values(mutations).flatMap((capability) => Object.values(capability)))
+			expect(spy).not.toHaveBeenCalled();
+		harness.view.onunload();
+	});
+
+	it("uses stored progress for waiting even when chart progress is hidden", () => {
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttProgress: "note.progress",
+				ganttShowProgress: false,
+			},
+			{},
+			{ "note.progress": new NumberValue(100) },
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		harness.refreshData();
+		harness.view.onDataUpdated();
+		const tasks = lastProps(harness).tasks as Array<Record<string, unknown>>;
+		expect(
+			(tasks.find((task) => task.id === "B.md")?.className as string | undefined) ?? "",
+		).not.toContain("unimian-gantt-blocked");
+		harness.view.onunload();
+	});
+
+	it("uses an observed Actual end to clear waiting with tracking on", () => {
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttTracking: true,
+				ganttActualEnd: "note.actual_end",
+			},
+			{},
+			{ "note.actual_end": new DateValue("2026-01-01") },
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		harness.refreshData();
+		harness.view.onDataUpdated();
+		const tasks = lastProps(harness).tasks as Array<Record<string, unknown>>;
+		expect(
+			(tasks.find((task) => task.id === "B.md")?.className as string | undefined) ?? "",
+		).not.toContain("unimian-gantt-blocked");
+		harness.view.onunload();
+	});
+
+	it("keeps waiting when tracking maps Actual end but no finish is observed", () => {
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttTracking: true,
+				ganttActualEnd: "note.actual_end",
+			},
+			{},
+			{},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const successor = (lastProps(harness).tasks as Array<Record<string, unknown>>).find(
+			(task) => task.id === "B.md",
+		)!;
+		expect(successor.className).toContain("unimian-gantt-blocked");
+		harness.view.onunload();
+	});
+
+	it("keeps FS editing while mixed SS, FF and SF links remain read-only", () => {
+		const dependency = { setDependencies: vi.fn() };
+		const fs = mount({ ganttReadOnly: false, ganttDependencyFS: "note.fs" }, { dependency });
+		expect(lastProps(fs)).toMatchObject({ allowLinkCreate: true, allowLinkDelete: true });
+		fs.view.onunload();
+		const mixed = mount(
+			{
+				ganttReadOnly: false,
+				ganttDependencyFS: "note.fs",
+				ganttDependencySS: "note.ss",
+				ganttDependencyFF: "note.ff",
+				ganttDependencySF: "note.sf",
+			},
+			{ dependency },
+		);
+		expect(lastProps(mixed)).toMatchObject({ allowLinkCreate: false, allowLinkDelete: false });
+		mixed.view.onunload();
+	});
+
+	it("keeps an undated phase link in checks and the inspector without a chart arrow or remove action", () => {
+		const harness = mount(
+			{
+				ganttEnd: "note.end",
+				ganttParent: "note.parent",
+				ganttDependencyFS: "note.depends",
+				ganttReadOnly: false,
+			},
+			{ dependency: { setDependencies: vi.fn() } },
+			{
+				"note.start": new DateValue("2026-03-01"),
+				"note.end": new DateValue("2026-03-05"),
+			},
+			{},
+			[
+				{ path: "Phase.md", values: { "note.depends": new LinkValue("A") } },
+				{
+					path: "Child.md",
+					values: {
+						"note.start": new DateValue("2026-03-02"),
+						"note.end": new DateValue("2026-03-05"),
+						"note.parent": new LinkValue("Phase"),
+					},
+				},
+			],
+		);
+		const tasks = lastProps(harness).tasks as Array<Record<string, unknown>>;
+		const phase = tasks.find((task) => task.id === "Phase.md")!;
+		expect(phase.className).toContain("unimian-gantt-conflict");
+		expect(phase.dependencies).toBeUndefined();
+		const renderDetail = lastProps(harness).renderDetail as (
+			detail: GanttDetailRenderProps,
+		) => ComponentChild;
+		const detail = document.createElement("div");
+		renderPreact(
+			renderDetail({
+				task: phase as never,
+				scale: "month",
+				update: vi.fn(),
+				close: vi.fn(),
+			} as GanttDetailRenderProps),
+			detail,
+		);
+		expect(detail.querySelector(".unimian-gantt-detail__dependencies")?.textContent).toContain(
+			"Starts 4 days too early",
+		);
+		expect(
+			detail.querySelector<HTMLButtonElement>('[aria-label="Remove dependency A.md"]')?.disabled,
+		).toBe(true);
+		harness.view.onunload();
+	});
+
+	it("never calls an unchecked predecessor of finished work satisfied", () => {
+		const harness = mount(
+			{ ganttDependencyFS: "note.depends", ganttProgress: "note.progress" },
+			{},
+			{},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.progress": new NumberValue(100),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const resolve = harness.view as unknown as {
+			app: { metadataCache: { getFirstLinkpathDest(target: string): unknown } };
+		};
+		resolve.app.metadataCache.getFirstLinkpathDest = (target) => ({
+			path: `${target}.md`,
+			basename: target,
+		});
+		harness.filterEntries(["B.md"]);
+		harness.refreshData();
+		harness.view.onDataUpdated();
+		const props = lastProps(harness);
+		const detail = document.createElement("div");
+		renderPreact(
+			(props.renderDetail as (detail: GanttDetailRenderProps) => ComponentChild)({
+				task: (props.tasks as unknown[])[0],
+				scale: "month",
+				update: vi.fn(),
+				close: vi.fn(),
+			} as GanttDetailRenderProps),
+			detail,
+		);
+		const section = detail.querySelector(".unimian-gantt-detail__dependencies")?.textContent;
+		expect(section).toContain("Not checked · outside this view");
+		expect(section).not.toContain("Satisfied");
+		harness.view.onunload();
+	});
+
+	it("reports deadline date conflicts without marking successors as waiting", () => {
+		const harness = mount(
+			{
+				ganttEnd: "note.end",
+				ganttDependencyFS: "note.depends",
+				ganttProgress: "note.progress",
+				ganttTracking: true,
+				ganttMilestoneProperty: "note.kind",
+				ganttMilestoneValue: "Deadline",
+			},
+			{},
+			{
+				"note.start": new DateValue("2026-03-05"),
+				"note.end": new DateValue("2026-03-05"),
+				"note.kind": new StringValue("Deadline"),
+			},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-03-03"),
+						"note.end": new DateValue("2026-03-04"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const successor = (lastProps(harness).tasks as Array<Record<string, unknown>>).find(
+			(task) => task.id === "B.md",
+		)!;
+		expect(successor.className).toContain("unimian-gantt-conflict");
+		expect((successor.className as string | undefined) ?? "").not.toContain(
+			"unimian-gantt-blocked",
+		);
+		harness.view.onunload();
 	});
 
 	it("mounts a static, read-only chart", () => {

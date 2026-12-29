@@ -6,6 +6,19 @@ import type { GanttDetailRenderProps, Task } from "@jaeungkim/gantt-chart";
 import { render } from "preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type GanttDetailPanelOptions, renderGanttDetail } from "../src/views/gantt/detailPanel";
+import { formatShift, scheduleText } from "../src/views/gantt/scheduleText";
+
+type DependencyInfo = ReturnType<NonNullable<GanttDetailPanelOptions["dependencyInfo"]>>;
+
+const info = (overrides: Partial<DependencyInfo> = {}): DependencyInfo => ({
+	blocks: [],
+	incomplete: 0,
+	conflicts: 0,
+	dependencies: [],
+	violations: [],
+	missing: [],
+	...overrides,
+});
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -67,6 +80,34 @@ function mount(taskValue: Task, overrides: Partial<GanttDetailPanelOptions> = {}
 }
 
 afterEach(() => document.body.replaceChildren());
+
+describe("Gantt dependency text", () => {
+	it.each([
+		[86_400_000, false, "1 day"],
+		[172_800_000, false, "2 days"],
+		[61_200_000, false, "17 h"],
+		[5_400_000, false, "1 h 30 min"],
+		[172_800_000, true, "2 hari"],
+		[61_200_000, true, "17 jam"],
+		[5_400_000, true, "1 jam 30 mnt"],
+	])("formats shift %s in Indonesian=%s", (milliseconds, indonesian, expected) => {
+		expect(formatShift(milliseconds, indonesian)).toBe(expected);
+	});
+
+	it.each([
+		[false, "Starts 2 days too early", "Finishes 1 h 30 min too early", "Satisfied"],
+		[true, "Mulai 2 hari terlalu awal", "Selesai 1 jam 30 mnt terlalu awal", "Terpenuhi"],
+	])("renders dependency results in Indonesian=%s", (indonesian, start, finish, satisfied) => {
+		const text = scheduleText(indonesian);
+		expect(text.dependencyViolation("SS", 2 * 86_400_000)).toBe(start);
+		expect(text.dependencyViolation("FF", 5_400_000)).toBe(finish);
+		expect(text.dependencySatisfied).toBe(satisfied);
+		expect(text.dependencyMissing("hidden")).toBe(
+			indonesian ? "Tidak diperiksa · di luar tampilan ini" : "Not checked · outside this view",
+		);
+		expect(text.dependencyMissing("unscheduled")).not.toBe(text.dependencySatisfied);
+	});
+});
 
 describe("Gantt detail panel (GBETA-014)", () => {
 	// Straight after an edit the chart's store holds the ISO strings the library emits.
@@ -196,11 +237,13 @@ describe("Gantt detail panel: minimal layout", () => {
 
 	it("marks the title and every note link so hover preview and the open menu can find them", () => {
 		const h = mount(task(), {
-			dependencyInfo: () => ({
-				blocks: [{ id: "After.md", name: "Launch" }],
-				incomplete: 0,
-				conflicts: 0,
-			}),
+			dependencyInfo: () =>
+				info({
+					dependencies: [{ targetId: "Before.md", type: "FS" }],
+					blocks: [{ id: "After.md", name: "Launch" }],
+					incomplete: 0,
+					conflicts: 0,
+				}),
 		});
 		const paths = Array.from(
 			h.host.querySelectorAll<HTMLElement>("[data-note-path]:not(.unimian-gantt-detail__open)"),
@@ -341,7 +384,7 @@ describe("Gantt detail inspector layout (P1-T7)", () => {
 
 	it("puts conflict and waiting counts in the collapsed dependency heading", () => {
 		const h = mount(task(), {
-			dependencyInfo: () => ({ blocks: [], conflicts: 1, incomplete: 2 }),
+			dependencyInfo: () => info({ conflicts: 1, incomplete: 2 }),
 			openSections: new Set(),
 		});
 		expect(h.host.querySelector("summary")?.textContent).toContain(
@@ -535,7 +578,8 @@ describe("Gantt detail inspector layout (P1-T7)", () => {
 				input: { plannedEnd: "2026-03-10", cutoff: "2026-03-06", indonesian: true },
 				comparison: "both",
 			},
-			dependencyInfo: () => ({ blocks: [], conflicts: 2, incomplete: 0 }),
+			dependencyInfo: () =>
+				info({ conflicts: 2, dependencies: [{ targetId: "A.md", type: "SS" }] }),
 		});
 		expect(h.host.querySelector(".unimian-gantt-detail__health")?.textContent).toBe(
 			"○No baseline finish",
@@ -750,14 +794,129 @@ describe("Gantt detail inspector layout (P1-T7)", () => {
 });
 
 describe("Gantt detail panel: derived blocking", () => {
+	it("shows each typed predecessor result and counts conflicts by row", () => {
+		const h = mount(
+			task({
+				dependencies: [
+					{ targetId: "Before.md", type: "FS" },
+					{ targetId: "Before.md", type: "FF" },
+				],
+			}),
+			{
+				taskName: () => "Testing",
+				dependencyInfo: () =>
+					info({
+						blocks: [],
+						incomplete: 0,
+						conflicts: 2,
+						dependencies: [
+							{ targetId: "Before.md", type: "FS" },
+							{ targetId: "Before.md", type: "FF" },
+						],
+						violations: [
+							{ type: "FS", predecessorId: "Before.md", shortfall: 86_400_000 },
+							{ type: "FF", predecessorId: "Before.md", shortfall: 2 * 86_400_000 },
+						],
+						missing: [],
+					}),
+			},
+		);
+		const section = h.host.querySelector(".unimian-gantt-detail__dependencies")!;
+		expect(section.textContent).toContain("FS Testing");
+		expect(section.textContent).toContain("Starts 1 day too early");
+		expect(section.textContent).toContain("FF Testing");
+		expect(section.textContent).toContain("Finishes 2 days too early");
+		expect(h.host.querySelector("summary")?.textContent).toContain("2 conflicts");
+	});
+
+	it("shows missing reasons instead of Satisfied and renders bilingual conflict text", () => {
+		const h = mount(
+			task({
+				dependencies: [
+					{ targetId: "Missing.md", type: "SS" },
+					{ targetId: "Before.md", type: "FF" },
+				],
+			}),
+			{
+				taskName: (id) => (id === "Before.md" ? "Prueba" : null),
+				schedule: {
+					input: { indonesian: true },
+					comparison: "both",
+				},
+				dependencyInfo: () =>
+					info({
+						blocks: [],
+						incomplete: 0,
+						conflicts: 1,
+						dependencies: [
+							{ targetId: "Missing.md", type: "SS" },
+							{ targetId: "Before.md", type: "FF" },
+						],
+						violations: [{ type: "FF", predecessorId: "Before.md", shortfall: 2 * 86_400_000 }],
+						missing: [{ target: "Missing.md", reason: "hidden" }],
+					}),
+			},
+		);
+		const section = h.host.querySelector(".unimian-gantt-detail__dependencies")!;
+		expect(section.textContent).toContain("Tidak diperiksa · di luar tampilan ini");
+		expect(section.textContent).toContain("Selesai 2 hari terlalu awal");
+		expect(section.textContent).not.toContain("Terpenuhi");
+	});
+
+	it("shows Satisfied only for a checked predecessor without a violation", () => {
+		const h = mount(task(), {
+			dependencyInfo: () =>
+				info({
+					blocks: [],
+					incomplete: 0,
+					conflicts: 0,
+					dependencies: [{ targetId: "Before.md", type: "FS" }],
+					violations: [],
+					missing: [],
+				}),
+		});
+		expect(h.host.querySelector(".unimian-gantt-detail__dependencies")?.textContent).toContain(
+			"Satisfied",
+		);
+	});
+
+	it("lists an unresolved link on its own, without a note to open", () => {
+		const h = mount(task(), {
+			dependencyInfo: () => info({ missing: [{ target: "Gone", reason: "unresolved" }] }),
+		});
+		const section = h.host.querySelector(".unimian-gantt-detail__dependencies")!;
+		expect(section.textContent).toContain("Gone");
+		expect(section.textContent).toContain("Not checked · unresolved link");
+		expect(section.querySelector("button")).toBeNull();
+	});
+
+	it("shows link types in the Blocks list", () => {
+		const h = mount(task(), {
+			dependencyInfo: () =>
+				info({
+					blocks: [{ id: "After.md", name: "Handover", types: ["FS", "FF"] }],
+					incomplete: 0,
+					conflicts: 0,
+				}),
+		});
+		const blocks = h.host.querySelector(".unimian-gantt-detail__blocks")!;
+		expect(blocks.textContent).toContain("FS");
+		expect(blocks.textContent).toContain("FF");
+		expect(blocks.textContent).toContain("Handover");
+		expect(blocks.querySelectorAll(".unimian-gantt-detail__link")).toHaveLength(1);
+	});
+
 	it("names predecessors, opens them, and lists what this task blocks", () => {
 		const h = mount(task(), {
 			taskName: (id) => (id === "Before.md" ? "Design phase" : null),
-			dependencyInfo: () => ({
-				blocks: [{ id: "After.md", name: "Launch" }],
-				incomplete: 1,
-				conflicts: 1,
-			}),
+			dependencyInfo: () =>
+				info({
+					dependencies: [{ targetId: "Before.md", type: "FS" }],
+					violations: [{ type: "FS", predecessorId: "Before.md", shortfall: 86_400_000 }],
+					blocks: [{ id: "After.md", name: "Launch" }],
+					incomplete: 1,
+					conflicts: 1,
+				}),
 		});
 		const links = Array.from(
 			h.host.querySelectorAll<HTMLButtonElement>(".unimian-gantt-detail__link"),

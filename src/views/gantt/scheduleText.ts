@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
+import type { DependencyType } from "@jaeungkim/gantt-chart";
 import type {
 	ScheduleEditError,
 	ScheduleField,
@@ -8,6 +9,7 @@ import type {
 } from "../../core/gantt/scheduleEvidence";
 import type { HealthState, ScheduleHealth } from "../../core/gantt/scheduleHealth";
 import type { ReportCode, ReportLine } from "../../core/gantt/scheduleTracking";
+import type { MissingReason } from "../../core/gantt/taskFacts";
 
 type TextPair = readonly [en: string, idText: string];
 type Language = "en" | "id";
@@ -63,6 +65,9 @@ export interface ScheduleText {
 	conflicts(count: number): string;
 	dependencyConflict(count: number): string;
 	dependencyWaiting(count: number): string;
+	dependencyViolation(type: DependencyType, shortfall: number): string;
+	dependencyMissing(reason: MissingReason): string;
+	dependencySatisfied: string;
 	durationHelp(dateOnly: boolean): string;
 	line(line: ReportLine): string;
 	variance(value: number, unit: "day" | "minute", signed?: boolean): string;
@@ -85,6 +90,24 @@ const HEALTH: Readonly<Record<HealthState, string>> = {
 	awaiting: "Actual dates unconfirmed",
 	upcoming: "Upcoming",
 };
+
+export function formatShift(milliseconds: number, indonesian: boolean): string {
+	const day = 86_400_000;
+	const hour = 3_600_000;
+	const minute = 60_000;
+	if (milliseconds % day === 0) {
+		const count = milliseconds / day;
+		return indonesian ? `${count} hari` : `${count} day${count === 1 ? "" : "s"}`;
+	}
+	if (milliseconds % hour === 0) {
+		const count = milliseconds / hour;
+		return indonesian ? `${count} jam` : `${count} h`;
+	}
+	const hours = Math.floor(milliseconds / hour);
+	const minutes = Math.round((milliseconds % hour) / minute);
+	if (hours === 0) return indonesian ? `${minutes} mnt` : `${minutes} min`;
+	return indonesian ? `${hours} jam ${minutes} mnt` : `${hours} h ${minutes} min`;
+}
 
 function performanceLabel(health: ScheduleHealth): string {
 	if (health.state === "delayed" && health.finishVariance === undefined)
@@ -411,6 +434,33 @@ export function scheduleText(indonesian: boolean): ScheduleText {
 			indonesian
 				? `Menunggu ${count} pendahulu yang belum selesai.`
 				: `Waiting on ${count} unfinished predecessor${count === 1 ? "" : "s"}.`,
+		dependencyViolation: (type, shortfall) => {
+			const action = type === "FS" || type === "SS" ? "start" : "finish";
+			const localizedAction = indonesian
+				? action === "start"
+					? "Mulai"
+					: "Selesai"
+				: action === "start"
+					? "Starts"
+					: "Finishes";
+			const shift = formatShift(shortfall, indonesian);
+			return indonesian
+				? `${localizedAction} ${shift} terlalu awal`
+				: `${localizedAction} ${shift} too early`;
+		},
+		dependencyMissing: (reason) =>
+			indonesian
+				? reason === "hidden"
+					? "Tidak diperiksa · di luar tampilan ini"
+					: reason === "unscheduled"
+						? "Tidak diperiksa · belum dijadwalkan"
+						: "Tidak diperiksa · tautan tidak ditemukan"
+				: reason === "hidden"
+					? "Not checked · outside this view"
+					: reason === "unscheduled"
+						? "Not checked · no planned start"
+						: "Not checked · unresolved link",
+		dependencySatisfied: indonesian ? "Terpenuhi" : "Satisfied",
 		durationHelp: (dateOnly) =>
 			indonesian
 				? dateOnly
