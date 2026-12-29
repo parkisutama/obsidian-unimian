@@ -2,7 +2,7 @@
 
 ## 2026-12-29 — Gantt packages 1 to 3 code complete
 
-Ubuntu, branch `feat/gantt-packages`. Nothing pushed. Build of `10e4805` deployed to the maintainer's
+Ubuntu, branch `feat/gantt-packages`. Nothing pushed. Build of `a497b7d` deployed to the maintainer's
 desktop vault with their approval for native checks. The previous build is backed up in that vault's
 configuration folder.
 
