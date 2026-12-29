@@ -153,4 +153,25 @@ describe("Gantt diff and mutation plan (GBETA-009)", () => {
 
 		expect(plan).toEqual([{ path: "Tasks/A.md", values: { "note.progress": 35 } }]);
 	});
+
+	it("resolves FS links relative to the changed note", () => {
+		const before = [task("Tasks/B.md")];
+		const after = [
+			task("Tasks/B.md", {
+				dependencies: [{ targetId: "Tasks/A.md", type: "FS" }],
+			}),
+		];
+		const resolveLink = (target: string, sourcePath?: string) => {
+			expect(sourcePath).toBe("Tasks/B.md");
+			return target.endsWith(".md")
+				? target
+				: `${sourcePath?.split("/").slice(0, -1).join("/")}/${target}.md`;
+		};
+		const plan = buildGanttMutationPlan(diffGanttTasks(before, after), {
+			dependsOn: "note.depends_on",
+			currentDependsOn: new Map([["Tasks/B.md", []]]),
+			resolveLink,
+		});
+		expect(plan).toEqual([{ path: "Tasks/B.md", values: { "note.depends_on": ["[[Tasks/A]]"] } }]);
+	});
 });

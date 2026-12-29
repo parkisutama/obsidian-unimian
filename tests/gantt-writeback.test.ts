@@ -3,6 +3,7 @@
 
 import type { GanttDependencyChange, GanttTaskMoveChange, Task } from "@jaeungkim/gantt-chart";
 import { describe, expect, it, vi } from "vitest";
+import type { TypedLink } from "../src/core/gantt/linkEdit";
 import { GanttWriteBack } from "../src/views/gantt/writeBack";
 
 const task = (id: string, overrides: Partial<Task> = {}): Task => ({
@@ -52,6 +53,386 @@ function harness(overrides: Record<string, unknown> = {}) {
 }
 
 describe("Gantt write-back (GBETA-010)", () => {
+	it("writes only the chosen type and keeps siblings", async () => {
+		const h = harness();
+		const before = [
+			task("Tasks/A.md"),
+			task("Tasks/B.md", {
+				sequence: "2",
+				dependencies: [
+					{ targetId: "Tasks/A.md", type: "FS" },
+					{ targetId: "Tasks/A.md", type: "FF" },
+				],
+			}),
+		];
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: {
+				FF: {
+					id: "note.depends_on_ff",
+					storage: "list",
+					current: new Map([["Tasks/B.md", ["[[A]]"]]]),
+				},
+			},
+			resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+		});
+		h.writer.replaceBaseline(before);
+		await h.writer.changeLink(
+			{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "FF" },
+			"remove",
+		);
+		expect(h.dependency.setDependencies.mock.calls).toEqual([
+			["Tasks/B.md", "note.depends_on_ff", []],
+		]);
+		expect(h.writer.tasks[1]!.dependencies).toEqual([{ targetId: "Tasks/A.md", type: "FS" }]);
+		expect(h.date.updateRange).not.toHaveBeenCalled();
+	});
+
+	it.each(["FS", "FF"] as const)(
+		"a drag queued behind an added %s link keeps that link",
+		async (type) => {
+			const h = harness();
+			const link: TypedLink = { predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type };
+			h.writer.replaceProperties({
+				...h.writer["properties"],
+				typedLinks: {
+					[type]: {
+						id: `note.depends_on_${type.toLowerCase()}`,
+						storage: "list",
+						current: new Map(),
+					},
+				},
+				resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+			});
+			const added = h.writer.changeLink(link, "add");
+			const dragged = h.writer.onTasksChange([
+				h.before[0]!,
+				{ ...h.before[1]!, startDate: "2026-10-02", endDate: "2026-10-04" },
+			]);
+			await Promise.all([added, dragged]);
+			expect(h.dependency.setDependencies).toHaveBeenCalledOnce();
+			expect(h.writer.tasks[1]!.dependencies).toContainEqual({ targetId: "Tasks/A.md", type });
+			expect(h.date.updateRange).toHaveBeenCalledOnce();
+		},
+	);
+
+	it("resolves stored links from the successor's folder", async () => {
+		const resolveLink = vi.fn((target: string, sourcePath?: string) =>
+			target.endsWith(".md")
+				? target
+				: `${sourcePath?.split("/").slice(0, -1).join("/")}/${target}.md`,
+		);
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: {
+				SS: {
+					id: "note.depends_on_ss",
+					storage: "list",
+					current: new Map([["Tasks/B.md", ["[[A]]"]]]),
+				},
+			},
+			resolveLink,
+		});
+		h.writer.replaceBaseline([
+			task("Tasks/A.md"),
+			task("Tasks/B.md", { sequence: "2", dependencies: [{ targetId: "Tasks/A.md", type: "SS" }] }),
+		]);
+		await h.writer.changeLink(
+			{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "SS" },
+			"remove",
+		);
+		expect(resolveLink).toHaveBeenCalledWith("A", "Tasks/B.md");
+	});
+
+	it("builds a second link on the first before Bases echoes it", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: { SS: { id: "note.depends_on_ss", storage: "list", current: new Map() } },
+			resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+		});
+		h.writer.replaceBaseline([...h.before, task("Tasks/C.md", { sequence: "3" })]);
+		const a = { predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "SS" as const };
+		const c = { predecessorId: "Tasks/C.md", successorId: "Tasks/B.md", type: "SS" as const };
+		await Promise.all([h.writer.changeLink(a, "add"), h.writer.changeLink(c, "add")]);
+		expect(h.dependency.setDependencies.mock.calls).toEqual([
+			["Tasks/B.md", "note.depends_on_ss", ["[[Tasks/A]]"]],
+			["Tasks/B.md", "note.depends_on_ss", ["[[Tasks/A]]", "[[Tasks/C]]"]],
+		]);
+	});
+
+	it("refuses to add a cycle or a link to a missing note", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: { SS: { id: "note.depends_on_ss", storage: "list", current: new Map() } },
+			resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+		});
+		h.writer.replaceBaseline([
+			task("Tasks/A.md", { dependencies: [{ targetId: "Tasks/B.md", type: "FS" }] }),
+			task("Tasks/B.md", { sequence: "2" }),
+		]);
+		expect(
+			await h.writer.changeLink(
+				{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "SS" },
+				"add",
+			),
+		).toBe(false);
+		expect(
+			await h.writer.changeLink(
+				{ predecessorId: "Tasks/Missing.md", successorId: "Tasks/B.md", type: "SS" },
+				"add",
+			),
+		).toBe(false);
+		expect(h.notice).toHaveBeenCalledTimes(2);
+		expect(h.dependency.setDependencies).not.toHaveBeenCalled();
+	});
+
+	it("removes a link whose predecessor is hidden by the filter", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: {
+				SS: {
+					id: "note.depends_on_ss",
+					storage: "list",
+					current: new Map([["Tasks/B.md", ["[[Hidden]]"]]]),
+				},
+			},
+			resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+		});
+		h.writer.replaceBaseline([task("Tasks/B.md")]);
+		expect(
+			await h.writer.changeLink(
+				{ predecessorId: "Tasks/Hidden.md", successorId: "Tasks/B.md", type: "SS" },
+				"remove",
+			),
+		).toBe(true);
+		expect(h.dependency.setDependencies).toHaveBeenCalledWith(
+			"Tasks/B.md",
+			"note.depends_on_ss",
+			[],
+		);
+	});
+
+	it("keeps the chart unchanged when the write fails", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: { SS: { id: "note.depends_on_ss", storage: "list", current: new Map() } },
+			resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+		});
+		h.dependency.setDependencies.mockResolvedValue({
+			ok: false,
+			reason: "error",
+			message: "Locked",
+		});
+		await expect(
+			h.writer.changeLink(
+				{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "SS" },
+				"add",
+			),
+		).resolves.toBe(false);
+		expect(h.renderTasks).not.toHaveBeenCalled();
+		expect(h.notice).toHaveBeenCalledWith(expect.stringContaining("Locked"));
+	});
+
+	it("releases the gate after a rejected relation write and runs the next queued change", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: { SS: { id: "note.depends_on_ss", storage: "list", current: new Map() } },
+			resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+		});
+		h.writer.replaceBaseline([...h.before, task("Tasks/C.md", { sequence: "3" })]);
+		h.dependency.setDependencies.mockRejectedValueOnce(new Error("vault locked"));
+		const first = h.writer.changeLink(
+			{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "SS" },
+			"add",
+		);
+		const next = h.writer.changeLink(
+			{ predecessorId: "Tasks/C.md", successorId: "Tasks/B.md", type: "SS" },
+			"add",
+		);
+		await expect(first).resolves.toBe(false);
+		await expect(next).resolves.toBe(true);
+		expect(h.gate.end).toHaveBeenCalledTimes(2);
+		expect(h.dependency.setDependencies).toHaveBeenCalledTimes(2);
+	});
+
+	it("removes different relation types independently on one pair", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: {
+				SS: {
+					id: "note.depends_on_ss",
+					storage: "list",
+					current: new Map([["Tasks/B.md", ["[[A]]"]]]),
+				},
+				FF: {
+					id: "note.depends_on_ff",
+					storage: "list",
+					current: new Map([["Tasks/B.md", ["[[A]]"]]]),
+				},
+			},
+			resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+		});
+		h.writer.replaceBaseline([
+			task("Tasks/A.md"),
+			task("Tasks/B.md", {
+				sequence: "2",
+				dependencies: [
+					{ targetId: "Tasks/A.md", type: "SS" },
+					{ targetId: "Tasks/A.md", type: "FF" },
+				],
+			}),
+		]);
+		await h.writer.changeLink(
+			{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "SS" },
+			"remove",
+		);
+		await h.writer.changeLink(
+			{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "FF" },
+			"remove",
+		);
+		expect(h.dependency.setDependencies.mock.calls).toEqual([
+			["Tasks/B.md", "note.depends_on_ss", []],
+			["Tasks/B.md", "note.depends_on_ff", []],
+		]);
+	});
+
+	it("does not bring back a removed link when a later drag fails", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: {
+				FF: {
+					id: "note.depends_on_ff",
+					storage: "list",
+					current: new Map([["Tasks/B.md", ["[[A]]"]]]),
+				},
+			},
+			resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+		});
+		const linked = task("Tasks/B.md", {
+			sequence: "2",
+			dependencies: [{ targetId: "Tasks/A.md", type: "FF" }],
+		});
+		h.writer.replaceBaseline([task("Tasks/A.md"), linked]);
+		h.date.updateRange.mockResolvedValue({ ok: false, reason: "error", message: "Locked" });
+		await Promise.all([
+			h.writer.changeLink(
+				{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "FF" },
+				"remove",
+			),
+			h.writer.onTasksChange([
+				task("Tasks/A.md"),
+				{ ...linked, startDate: "2026-10-02", endDate: "2026-10-04" },
+			]),
+		]);
+		expect(h.writer.tasks[1]!.dependencies).toEqual([]);
+		expect(h.dependency.setDependencies).toHaveBeenCalledOnce();
+	});
+
+	it("does not add when the relation type is not mapped", async () => {
+		const h = harness();
+		h.writer.replaceProperties({ ...h.writer["properties"], typedLinks: {} });
+		expect(
+			await h.writer.changeLink(
+				{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "SS" },
+				"add",
+			),
+		).toBe(false);
+		expect(h.dependency.setDependencies).not.toHaveBeenCalled();
+		expect(h.notice).toHaveBeenCalledOnce();
+	});
+
+	it("rejects synthetic ids and relation properties outside note properties", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: {
+				SS: { id: "formula.depends_on_ss", storage: "list", current: new Map() },
+			},
+		});
+		expect(
+			await h.writer.changeLink(
+				{
+					predecessorId: "Tasks/A.md",
+					successorId: "unimian-synthetic://group/Phase",
+					type: "SS",
+				},
+				"add",
+			),
+		).toBe(false);
+		expect(
+			await h.writer.changeLink(
+				{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "SS" },
+				"add",
+			),
+		).toBe(false);
+		expect(h.dependency.setDependencies).not.toHaveBeenCalled();
+		expect(h.notice).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not rewrite a relation property containing an unreadable entry", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: {
+				SS: {
+					id: "note.depends_on_ss",
+					storage: "list",
+					current: new Map([["Tasks/B.md", [["Nested"]]]]),
+				},
+			},
+			resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+		});
+		expect(
+			await h.writer.changeLink(
+				{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "SS" },
+				"add",
+			),
+		).toBe(false);
+		expect(h.dependency.setDependencies).not.toHaveBeenCalled();
+		expect(h.notice).toHaveBeenCalledOnce();
+	});
+
+	it("keeps text storage when removing one of several links", async () => {
+		const h = harness();
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			typedLinks: {
+				SS: {
+					id: "note.depends_on_ss",
+					storage: "text",
+					current: new Map([["Tasks/B.md", "[[A]], [[C]]"]]),
+				},
+			},
+			resolveLink: (target) => (target.endsWith(".md") ? target : `Tasks/${target}.md`),
+		});
+		h.writer.replaceBaseline([
+			task("Tasks/A.md"),
+			task("Tasks/B.md", {
+				sequence: "2",
+				dependencies: [
+					{ targetId: "Tasks/A.md", type: "SS" },
+					{ targetId: "Tasks/C.md", type: "SS" },
+				],
+			}),
+		]);
+		await h.writer.changeLink(
+			{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "SS" },
+			"remove",
+		);
+		expect(h.dependency.setDependencies).toHaveBeenCalledWith(
+			"Tasks/B.md",
+			"note.depends_on_ss",
+			"[[C]]",
+		);
+	});
 	it("routes date and progress changes to the exact scoped capabilities", async () => {
 		const h = harness();
 		await h.writer.onTasksChange([

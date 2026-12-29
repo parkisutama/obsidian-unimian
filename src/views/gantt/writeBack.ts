@@ -9,7 +9,14 @@ import type {
 } from "@jaeungkim/gantt-chart";
 import { applyGanttDependencyPolicy, type GanttDependencyPolicy } from "../../core/gantt/cascade";
 import { readGanttDate, writeGanttDate } from "../../core/gantt/dates";
+import { type DependencyStorage, toGanttWikiLink } from "../../core/gantt/dependencies";
 import { diffGanttTasks } from "../../core/gantt/diff";
+import {
+	createsDependencyCycle,
+	editStoredLink,
+	type TypedLink,
+	withLink,
+} from "../../core/gantt/linkEdit";
 import {
 	buildGanttMutationPlan,
 	type GanttMutationPlanOptions,
@@ -23,6 +30,7 @@ import { rollUpPhaseDates } from "./phaseRollup";
 interface BaselineValues {
 	currentOrder?: ReadonlyMap<string, number | null | undefined>;
 	currentDependsOn?: ReadonlyMap<string, unknown>;
+	typedLinks?: GanttMutationPlanOptions["typedLinks"];
 }
 
 export interface GanttScheduleGuards {
@@ -244,6 +252,105 @@ export class GanttWriteBack {
 		return this.onDependencyCreate(change);
 	}
 
+	/** Writes one typed relation in the same order as chart gestures and other note writes. */
+	changeLink(link: TypedLink, action: "add" | "remove"): Promise<boolean> {
+		this.options.gate?.begin();
+		const job = this.queue.then(async () => {
+			try {
+				const mapped =
+					link.type === "FS"
+						? this.properties.dependsOn
+							? {
+									id: this.properties.dependsOn,
+									storage: this.properties.dependsStorage ?? "list",
+									current: this.properties.currentDependsOn ?? new Map(),
+								}
+							: undefined
+						: this.properties.typedLinks?.[link.type];
+				const reason = this.validateLink(link, action, mapped);
+				if (reason) {
+					this.options.notice(reason);
+					return false;
+				}
+				if (!mapped) return false;
+				const resolve = this.properties.resolveLink ?? ((target: string) => target);
+				const stored = mapped.current.get(link.successorId);
+				const edited = editStoredLink(stored, link.predecessorId, action, {
+					storage: mapped.storage,
+					resolve: (target) => resolve(target, link.successorId),
+					formatLink: (targetPath) =>
+						(this.properties.formatLink ?? toGanttWikiLink)(targetPath, link.successorId),
+				});
+				if (!edited) {
+					this.options.notice(
+						action === "add"
+							? "Could not add relation: the note already has this link."
+							: "Could not remove relation: the note no longer has this link.",
+					);
+					return false;
+				}
+				const capability = this.options.mutations.dependency;
+				if (!capability) {
+					this.options.notice(
+						"Could not change relation: dependency mutation capability is unavailable.",
+					);
+					return false;
+				}
+				const result = await capability.setDependencies(link.successorId, mapped.id, edited.value);
+				if (!result.ok) {
+					this.options.notice(`Could not change relation: ${result.message}`);
+					return false;
+				}
+				const current = new Map(mapped.current).set(link.successorId, edited.value);
+				if (link.type === "FS") this.properties = { ...this.properties, currentDependsOn: current };
+				else {
+					const typedLinks = { ...this.properties.typedLinks, [link.type]: { ...mapped, current } };
+					this.properties = { ...this.properties, typedLinks };
+				}
+				this.baseline = withLink(this.baseline, link, action);
+				this.options.renderTasks?.(this.baseline);
+				return true;
+			} catch (error) {
+				this.options.notice(
+					`Could not change relation: ${error instanceof Error ? error.message : String(error)}`,
+				);
+				return false;
+			} finally {
+				this.options.gate?.end();
+			}
+		});
+		this.queue = job.then(
+			() => undefined,
+			() => undefined,
+		);
+		return job;
+	}
+
+	private validateLink(
+		link: TypedLink,
+		action: "add" | "remove",
+		mapped:
+			| { id: string; storage: DependencyStorage; current: ReadonlyMap<string, unknown> }
+			| undefined,
+	): string | null {
+		if (
+			link.successorId.startsWith(SYNTHETIC_PHASE_PREFIX) ||
+			link.predecessorId.startsWith(SYNTHETIC_PHASE_PREFIX)
+		)
+			return "Cannot change a relation for a synthetic phase.";
+		if (!mapped || !mapped.id.startsWith("note."))
+			return "Cannot change relation: the selected type is not mapped to a note property.";
+		if (!this.baselineById().has(link.successorId))
+			return "Cannot change relation: the successor is no longer in the view.";
+		if (action === "add") {
+			if (!this.baselineById().has(link.predecessorId))
+				return "Cannot add relation: both notes must be in the view.";
+			if (createsDependencyCycle(this.baseline, link))
+				return "Cannot add relation: it would create a dependency cycle.";
+		}
+		return null;
+	}
+
 	onExactDateUpdate(taskId: string, boundary: "start" | "end", type: "date" | "datetime"): void {
 		this.pendingExactDateTypes.set(taskId, {
 			...this.pendingExactDateTypes.get(taskId),
@@ -415,27 +522,22 @@ export class GanttWriteBack {
 				? task
 				: { ...task, startDate, endDate };
 		});
-		const preservedTasks = allowDependencyChange
-			? dateNormalizedTasks
-			: dateNormalizedTasks.map((task) => {
-					const previous = baselineById.get(task.id);
-					if (!previous || task.dependencies === previous.dependencies) return task;
-					return { ...task, dependencies: previous.dependencies };
-				});
-		const ids = new Set(preservedTasks.map((task) => task.id));
+		const ids = new Set(dateNormalizedTasks.map((task) => task.id));
 		const phaseIds = new Set(
-			preservedTasks
+			dateNormalizedTasks
 				.map((task) => task.parentId)
 				.filter((id): id is string => id !== null && ids.has(id)),
 		);
-		const rolledUpTasks = rollUpPhaseDates(preservedTasks, phaseIds, fixedStart);
+		const rolledUpTasks = rollUpPhaseDates(dateNormalizedTasks, phaseIds, fixedStart);
 		const normalizedTasks = rolledUpTasks.every((task, index) => task === nextTasks[index])
 			? nextTasks
 			: rolledUpTasks;
 		this.options.gate?.begin();
 		const job = this.queue
 			.then(() =>
-				epoch === this.epoch ? this.apply(normalizedTasks, nextTasks, exactDateTypes) : undefined,
+				epoch === this.epoch
+					? this.apply(normalizedTasks, nextTasks, exactDateTypes, allowDependencyChange)
+					: undefined,
 			)
 			.finally(() => this.options.gate?.end());
 		this.queue = job.catch(() => undefined);
@@ -449,9 +551,25 @@ export class GanttWriteBack {
 			string,
 			Partial<Record<"start" | "end", "date" | "datetime">>
 		> = new Map(),
+		allowDependencyChange = false,
 	): Promise<void> {
 		const previous = this.baseline;
 		const previousById = this.baselineById();
+		// Compared when the job runs, so a drag queued behind a link change keeps that change.
+		if (
+			!allowDependencyChange &&
+			nextTasks.some((task) => {
+				const baseline = previousById.get(task.id);
+				return baseline !== undefined && task.dependencies !== baseline.dependencies;
+			})
+		) {
+			nextTasks = nextTasks.map((task) => {
+				const baseline = previousById.get(task.id);
+				return baseline && task.dependencies !== baseline.dependencies
+					? { ...task, dependencies: baseline.dependencies }
+					: task;
+			});
+		}
 		const fixedStart = this.scheduleGuards.fixedStart;
 		const fixedGestureChanged = sourceTasks.some((task) => {
 			if (!fixedStart.has(task.id)) return false;
