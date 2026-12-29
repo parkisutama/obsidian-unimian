@@ -1,21 +1,20 @@
 # Current handoff
 
-## 2026-12-29 — Gantt packages near completion
+## 2026-12-29 — Gantt packages 1 to 3 code complete
 
 Ubuntu, branch `feat/gantt-packages`. Nothing pushed. Build of `10e4805` deployed to the maintainer's
 desktop vault with their approval for native checks. The previous build is backed up in that vault's
 configuration folder.
 
-- Merged 26 of 27 tasks: packages 1 and 2, and P3-T1 to T7. The fork integration below is committed as
-  `00d4bf2`, package 2 is complete at `e914169`, P3-T3b is `f894d23`, P3-T6 `5e143eb`, P3-T7 `5debbb2`.
-- At `5debbb2`: 1201/1201 tests in 74 files, production build, artifact verification and conformance
-  (20/20) passed. Nothing after `10e4805` is deployed. Native acceptance of package 2, relation
-  editing and confirmed shifts is not performed.
+- All 27 tasks are merged. The fork integration below is `00d4bf2`, package 2 is complete at `e914169`,
+  and package 3 at `54db98f`.
+- At `54db98f`: 1201/1201 tests in 74 files, type checking, lint, production build, artifact
+  verification and conformance (20/20) passed. Nothing after `10e4805` is deployed.
 - Automatic shifts now always ask in two steps, also in FS-only views that used to shift silently.
-- P3-T3b routes FS links through `changeLink` in every view, because a drawn FS line could restore a
-  link removed moments earlier.
-- In progress: P3-T8 (`sub-94c3ed24e423`), which also removes the writer's unused `onDependencyCreate` path. The
-  `AGENTS.md` wording for the confirmation dialog still needs the maintainer's approval.
+  Every link edit goes through `changeLink`; task arrays never write relations.
+- Not performed: the native checks in [the checklist](../../tasks/gantt/native-acceptance.md).
+- Waiting for the maintainer: wording in `AGENTS.md` that allows the shift confirmation dialog, and
+  approval to deploy the final build to the desktop vault.
 - The maintainer approved moving the fork's actual caption beside the bar. P2-T6 merged as `3bb56d4`.
 - Native Obsidian checks still open: both themes with a red and a green category, narrow pane,
   popout, keyboard only, all scales, scrolling, phase drag with a finish-only milestone, milestone
