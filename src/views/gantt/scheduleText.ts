@@ -10,7 +10,9 @@ import type {
 } from "../../core/gantt/scheduleEvidence";
 import type { HealthState, ScheduleHealth } from "../../core/gantt/scheduleHealth";
 import type { ReportCode, ReportLine } from "../../core/gantt/scheduleTracking";
+import type { ShiftBlock } from "../../core/gantt/shiftPlan";
 import type { MissingReason } from "../../core/gantt/taskFacts";
+import type { ShiftConfirmText } from "./shiftConfirm";
 
 type TextPair = readonly [en: string, idText: string];
 type Language = "en" | "id";
@@ -93,6 +95,12 @@ export interface ScheduleText {
 	scheduleField(field: ScheduleField): string;
 	invalidStoredDate: string;
 	editReason(reason: ScheduleEditReason): string;
+	shift: ShiftConfirmText & {
+		blocked(reason: ShiftBlock, shortfall: number): string;
+		incomplete: string;
+		reserve(name: string, before: number | undefined, after: number | undefined): string;
+		newlyCritical(names: readonly string[]): string;
+	};
 }
 
 const HEALTH: Readonly<Record<HealthState, string>> = {
@@ -141,6 +149,33 @@ const INCOMPLETE: Record<Language, Readonly<Record<IncompleteReason["kind"], str
 		"unreadable-date": "Tidak lengkap · tanggal tidak terbaca",
 	},
 };
+
+/** Why a successor stays where it is during a shift. */
+const SHIFT_BLOCKS: Record<ShiftBlock, TextPair> = {
+	"no-start": ["No start date", "Tanpa tanggal mulai"],
+	"no-finish": ["No finish date", "Tanpa tanggal selesai"],
+	calculated: ["Calculated date", "Tanggal hasil perhitungan"],
+	phase: ["Phase dates follow their tasks", "Tanggal fase mengikuti pekerjaannya"],
+	deadline: ["Fixed deadline", "Tenggat tetap"],
+	finished: ["Finished", "Sudah selesai"],
+	cycle: ["Circular dependency", "Hubungan melingkar"],
+};
+
+/** Finishes are exclusive, so one at midnight belongs to the day before. */
+export function formatBoundary(
+	instant: number,
+	boundary: "start" | "end",
+	locale: ScheduleText["locale"],
+): string {
+	const day = 86_400_000;
+	const wholeDay = instant % day === 0;
+	return new Intl.DateTimeFormat(locale, {
+		day: "numeric",
+		month: "short",
+		...(wholeDay ? {} : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+		timeZone: "UTC",
+	}).format(wholeDay && boundary === "end" ? instant - day : instant);
+}
 
 export function formatShift(milliseconds: number, indonesian: boolean): string {
 	if (milliseconds < 0) return `−${formatShift(-milliseconds, indonesian)}`;
@@ -620,5 +655,48 @@ export function scheduleText(indonesian: boolean): ScheduleText {
 			"Nilai tersimpan ini tidak dapat diedit sebagai tanggal lokal.",
 		]),
 		editReason: (reason) => pick(EDIT_REASONS[reason]),
+		shift: {
+			reviewTitle: pick(["Review impact", "Tinjau dampak"]),
+			confirmTitle: pick(["Confirm", "Konfirmasi"]),
+			notMoved: pick(["Not moved", "Tidak digeser"]),
+			hiddenNotes: pick([
+				"Notes hidden by the filter are not included.",
+				"Catatan yang tersembunyi oleh filter tidak disertakan.",
+			]),
+			cancel: pick(["Cancel", "Batal"]),
+			next: pick(["Continue", "Lanjut"]),
+			back: pick(["Back", "Kembali"]),
+			moveOnly: ({ directCount, rows }) =>
+				directCount === 1 && rows[0]
+					? pick([`Move only ${rows[0].name}`, `Geser ${rows[0].name} saja`])
+					: pick([
+							`Move only the edited tasks (${directCount})`,
+							`Geser pekerjaan yang diedit saja (${directCount})`,
+						]),
+			question: (count) =>
+				pick([
+					`Change planned dates in ${count} ${count === 1 ? "note" : "notes"}?`,
+					`Ubah tanggal rencana di ${count} catatan?`,
+				]),
+			apply: (count) =>
+				pick([`Shift ${count} ${count === 1 ? "note" : "notes"}`, `Geser ${count} catatan`]),
+			blocked: (reason, shortfall) => {
+				const title = pick(SHIFT_BLOCKS[reason]);
+				if (reason !== "deadline" || shortfall <= 0) return title;
+				const amount = formatShift(shortfall, indonesian);
+				return `${title}, ${pick([`${amount} over`, `terlewati ${amount}`])}`;
+			},
+			incomplete: pick([
+				"Critical path impact is unknown: the network is incomplete.",
+				"Dampak pada jalur kritis tidak diketahui: datanya tidak lengkap.",
+			]),
+			reserve: (name, before, after) => {
+				const amount = (value: number | undefined) =>
+					value === undefined ? "—" : formatShift(value, indonesian);
+				return `${pick(["Reserve to", "Cadangan ke"])} ${name}: ${amount(before)} → ${amount(after)}`;
+			},
+			newlyCritical: (names) =>
+				`${pick(["Newly critical", "Menjadi kritis"])}: ${names.join(", ")}`,
+		},
 	};
 }

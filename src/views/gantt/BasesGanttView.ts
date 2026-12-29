@@ -13,10 +13,15 @@ import type { NormalizedValue } from "../../core/entries/NormalizedValue";
 import {
 	analyzeCriticalPath,
 	annotateCriticalPath,
+	type CriticalPathInput,
 	type CriticalPathResult,
 } from "../../core/gantt/criticalPath";
-import { type GanttPropertyDateType, writeGanttDate } from "../../core/gantt/dates";
-import { toGanttWikiLink, wikiLinkText } from "../../core/gantt/dependencies";
+import { type GanttPropertyDateType, readGanttDate, writeGanttDate } from "../../core/gantt/dates";
+import {
+	parseGanttDependencies,
+	toGanttWikiLink,
+	wikiLinkText,
+} from "../../core/gantt/dependencies";
 import {
 	annotateDependencyStatus,
 	computeDependencyStatus,
@@ -28,6 +33,7 @@ import { rollUpPhaseDates } from "../../core/gantt/phaseRollup";
 import { parseGanttProgress } from "../../core/gantt/progress";
 import { type ScheduleField, validateScheduleEdit } from "../../core/gantt/scheduleEvidence";
 import { withScheduleCutoff } from "../../core/gantt/scheduleTracking";
+import type { ShiftPlan } from "../../core/gantt/shiftPlan";
 import { buildTaskFacts, type TaskFacts } from "../../core/gantt/taskFacts";
 import { resolvePrettyPropertiesColor } from "../../integrations/PrettyPropertiesAdapter";
 import type UnimianPlugin from "../../main";
@@ -63,8 +69,11 @@ import { RelationEditor } from "./relationEditing";
 import { mountScheduleHover, scheduleLegend } from "./scheduleReport";
 import { scheduleText } from "./scheduleText";
 import { mountScheduleTracks, nativeActualBars, scheduleRangeHandler } from "./scheduleTracks";
+import { openShiftConfirm, type ShiftChoice, type ShiftConfirmHandle } from "./shiftConfirm";
+import { buildShiftPreview, compareCriticalPath, viewShiftBlocks } from "./shiftPreview";
 import { mapSnapshotsToGanttTasks } from "./taskMapping";
 import { GanttToolbar } from "./toolbar";
+import type { StoredPlan } from "./writeBack";
 import { GanttWriteBack } from "./writeBack";
 
 export const BASES_GANTT_VIEW_ID = "unimian-gantt";
@@ -86,6 +95,27 @@ export function localTodayOffsetPx(
 
 /** rowHeight reuses mapped tasks (see onDataUpdated's `--gantt-row-height`); every other option affects the data model. */
 const GANTT_OPTION_SCHEMA = createViewOptionSchema(["rowHeight"]);
+
+type EntrySnapshot = EntrySnapshotGroup["entries"][number];
+
+function storedValue(value: NormalizedValue | undefined): unknown {
+	if (!value || value.kind === "missing") return undefined;
+	switch (value.kind) {
+		case "list":
+			return value.items.map(storedValue).filter((item) => item !== undefined);
+		case "link":
+			return wikiLinkText(value.target);
+		case "text":
+		case "date":
+		case "number":
+		case "boolean":
+			return value.value;
+		case "file":
+			return value.path;
+		default:
+			return undefined;
+	}
+}
 
 export class BasesGanttView extends BasesView {
 	type = BASES_GANTT_VIEW_ID;
@@ -123,6 +153,13 @@ export class BasesGanttView extends BasesView {
 	private lastGroupedData: unknown = null;
 	private lastModel: GanttChartModel | null = null;
 	private writer: GanttWriteBack | null = null;
+	private shiftDialog: ShiftConfirmHandle | null = null;
+	/** Of the latest render: the writer outlives many of them. */
+	private shiftState: {
+		facts: ReadonlyMap<string, TaskFacts>;
+		blocked: ReturnType<typeof viewShiftBlocks>;
+		criticalInput: ((tasks: readonly Task[]) => CriticalPathInput) | null;
+	} = { facts: new Map(), blocked: new Map(), criticalInput: null };
 	private currentOptions: GanttOptions | null = null;
 	private currentStartType: GanttPropertyDateType = "date";
 	private creationFolder = "";
@@ -352,12 +389,12 @@ export class BasesGanttView extends BasesView {
 		);
 		// For checks only: phase ranges as shown, plus the links of undated phase notes. The chart and the
 		// writer keep the mapped tasks.
-		const checkTasks = rollUpPhaseDates([...mapped.tasks], phaseIds, mapped.fixedStart).map(
-			(task) => {
+		const forChecks = (tasks: readonly Task[]): Task[] =>
+			rollUpPhaseDates([...tasks], phaseIds, mapped.fixedStart).map((task) => {
 				const dependencies = mapped.phaseDependencies.get(task.id);
 				return dependencies ? { ...task, dependencies: [...dependencies] } : task;
-			},
-		);
+			});
+		const checkTasks = forChecks(mapped.tasks);
 		const progress = new Map(
 			entries.map((entry) => {
 				const value = options.progress ? entry.values.get(options.progress) : undefined;
@@ -371,9 +408,11 @@ export class BasesGanttView extends BasesView {
 				phaseIds.has(id) ? { ...input, milestone: undefined } : input,
 			]),
 		);
-		const facts = buildTaskFacts(checkTasks, trackSchedules, progress, {
-			actualStartMapped: Boolean(tracking.enabled && tracking.actualStart),
-		});
+		const factsFor = (tasks: Task[]) =>
+			buildTaskFacts(tasks, trackSchedules, progress, {
+				actualStartMapped: Boolean(tracking.enabled && tracking.actualStart),
+			});
+		const facts = factsFor(checkTasks);
 		const unscheduledIds = new Set(mapped.unscheduled.map((entry) => entry.path));
 		const missingPredecessors = findMissingPredecessors(
 			checkTasks,
@@ -385,6 +424,7 @@ export class BasesGanttView extends BasesView {
 			facts,
 		});
 		let criticalPath: CriticalPathResult | null = null;
+		let criticalInput: ((tasks: readonly Task[]) => CriticalPathInput) | null = null;
 		if (options.criticalPath) {
 			const isFinished = ([, fact]: [string, TaskFacts]) => fact.finished;
 			// Undated notes have no dates to compare, only evidence that they are finished.
@@ -409,6 +449,10 @@ export class BasesGanttView extends BasesView {
 				finishedIds: new Set([...facts, ...undatedFacts].filter(isFinished).map(([id]) => id)),
 			});
 			criticalPath = analyzeCriticalPath({ tasks: checkTasks, facts, coverage });
+			criticalInput = (tasks) => {
+				const checked = forChecks(tasks);
+				return { tasks: checked, facts: factsFor(checked), coverage };
+			};
 		}
 		const chartTasks = annotateCriticalPath(
 			annotateDependencyStatus(mapped.tasks, dependencyStatus),
@@ -450,15 +494,35 @@ export class BasesGanttView extends BasesView {
 			this.reportedSameStartEnd = null;
 		}
 		const mutationProperties = this.mutationProperties(groups, options);
+		const noteProperty = (property: string | null) => property?.startsWith("note.") ?? false;
+		const shiftPolicy =
+			!options.readOnly &&
+			options.allowMove &&
+			noteProperty(options.start) &&
+			(!options.end || noteProperty(options.end)) &&
+			this.mutations.date
+				? options.dependencyShift
+				: "none";
+		const stored = shiftPolicy === "none" ? undefined : this.storedPlans(entries, options);
+		this.shiftState = {
+			facts,
+			criticalInput,
+			blocked: viewShiftBlocks({
+				taskIds: chartTasks.map((task) => task.id),
+				calculatedDates:
+					!noteProperty(options.start) || options.end?.startsWith("formula.") === true,
+				fixedStart: mapped.fixedStart,
+				missingFinish: new Set(
+					[...(stored ?? [])]
+						.filter(([, plan]) => options.end && plan.end === undefined)
+						.map(([id]) => id),
+				),
+			}),
+		};
 		this.currentStartType = mutationProperties.start?.type ?? "date";
 		if (this.writer) {
 			this.writer.replaceProperties(mutationProperties);
-			this.writer.replaceScheduleOptions(
-				options.dependencyShift,
-				options.writePhaseDates,
-				options.scale,
-			);
-			this.writer.replaceBaseline(chartTasks, mutationProperties);
+			this.writer.replaceScheduleOptions(shiftPolicy, options.writePhaseDates, options.scale);
 		} else {
 			this.writer = new GanttWriteBack(chartTasks, {
 				mutations: this.mutations,
@@ -468,12 +532,16 @@ export class BasesGanttView extends BasesView {
 				notice: (message) => new Notice(message),
 				createTask: (draft) =>
 					this.createTask(draft, this.currentOptions ?? options, this.currentStartType),
-				dependencyPolicy: options.dependencyShift,
+				dependencyPolicy: shiftPolicy,
 				writePhaseDates: options.writePhaseDates,
 				scale: options.scale,
 				renderTasks: (tasks) => this.renderTaskArray(tasks),
+				confirmShift: (plan, noteCount) => this.confirmShift(plan, noteCount),
+				readStored: (ids) => this.readStored(ids),
+				shiftContext: () => this.shiftState,
 			});
 		}
+		this.writer.replaceBaseline(chartTasks, { ...mutationProperties, stored });
 		const writer = this.writer;
 		const editable = !options.readOnly;
 		const editableFields = editableScheduleFields(options);
@@ -969,35 +1037,6 @@ export class BasesGanttView extends BasesView {
 			const value = property ? entry.values.get(property) : undefined;
 			return value?.kind === "date" && value.hasTime ? "datetime" : "date";
 		};
-		const stored = (value: NormalizedValue | undefined): unknown => {
-			if (!value || value.kind === "missing") return undefined;
-			if (value.kind === "list")
-				return value.items.map((item) => stored(item)).filter((item) => item !== undefined);
-			if (value.kind === "link") return wikiLinkText(value.target);
-			if (
-				value.kind === "text" ||
-				value.kind === "date" ||
-				value.kind === "number" ||
-				value.kind === "boolean"
-			)
-				return value.value;
-			if (value.kind === "file") return value.path;
-			return undefined;
-		};
-		/** The note's own text: Bases reports normalized links without aliases. */
-		const storedProperty = (
-			entry: EntrySnapshotGroup["entries"][number],
-			property: string | null,
-		): unknown => {
-			if (!property) return undefined;
-			const file = this.app.vault.getAbstractFileByPath(entry.path);
-			const frontmatter =
-				file instanceof TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter : undefined;
-			const key = property.slice("note.".length);
-			return frontmatter && Object.hasOwn(frontmatter, key)
-				? frontmatter[key]
-				: stored(entry.values.get(property));
-		};
 		const dependencyStorage = (property: string | null): "list" | "text" =>
 			property && PropertyTypeService.getObsidianPropertyType(property, this.app) === "text"
 				? "text"
@@ -1009,7 +1048,9 @@ export class BasesGanttView extends BasesView {
 				typedLinks[type] = {
 					id: property,
 					storage: dependencyStorage(property),
-					current: new Map(entries.map((entry) => [entry.path, storedProperty(entry, property)])),
+					current: new Map(
+						entries.map((entry) => [entry.path, this.storedProperty(entry, property)]),
+					),
 				};
 		}
 		return {
@@ -1039,7 +1080,9 @@ export class BasesGanttView extends BasesView {
 				}),
 			),
 			currentDependsOn: new Map(
-				entries.map((entry) => [entry.path, storedProperty(entry, options.dependsOn)] as const),
+				entries.map(
+					(entry) => [entry.path, this.storedProperty(entry, options.dependsOn)] as const,
+				),
 			),
 			resolveLink: (target: string, sourcePath?: string) =>
 				sourcePath
@@ -1054,6 +1097,88 @@ export class BasesGanttView extends BasesView {
 				return /^[[[^[]]+]]$/.test(generated) ? generated : toGanttWikiLink(targetPath);
 			},
 		};
+	}
+
+	/** Plan dates and links as written in the notes, in one form for every comparison. */
+	private storedPlans(
+		entries: readonly EntrySnapshot[],
+		options: GanttOptions,
+	): Map<string, StoredPlan> {
+		const date = (entry: EntrySnapshot, property: string | null, boundary: "start" | "end") => {
+			const raw = this.storedProperty(entry, property);
+			if (typeof raw !== "string") return undefined;
+			const type = /\d[T ]\d/.test(raw) ? "datetime" : "date";
+			const chart = readGanttDate(raw, type, boundary);
+			return (chart && writeGanttDate(chart, type, boundary)) || undefined;
+		};
+		return new Map(
+			entries.map((entry) => {
+				const links = parseGanttDependencies(
+					{
+						FS: this.storedProperty(entry, options.dependsOn),
+						SS: this.storedProperty(entry, options.dependsOnSS),
+						FF: this.storedProperty(entry, options.dependsOnFF),
+						SF: this.storedProperty(entry, options.dependsOnSF),
+					},
+					(target) => this.app.metadataCache.getFirstLinkpathDest(target, entry.path)?.path ?? null,
+				);
+				return [
+					entry.path,
+					{
+						start: date(entry, options.start, "start"),
+						end: date(entry, options.end, "end"),
+						links: links
+							.map((link) => `${link.type}:${link.targetId}`)
+							.sort()
+							.join("|"),
+					},
+				];
+			}),
+		);
+	}
+
+	/** Reads what Bases and the notes hold now, which a held refresh has not rendered yet. */
+	private readStored(ids: readonly string[]): ReadonlyMap<string, StoredPlan> {
+		const options = this.currentOptions;
+		if (!options || !this.data?.groupedData) return new Map();
+		const wanted = new Set(ids);
+		const entries = createEntrySnapshotGroups(
+			this.data.groupedData,
+			ganttRequestedProperties(options, []),
+		)
+			.flatMap((group) => group.entries)
+			.filter((entry) => wanted.has(entry.path));
+		return this.storedPlans(entries, options);
+	}
+
+	private async confirmShift(plan: ShiftPlan, noteCount: number): Promise<ShiftChoice> {
+		// The writer keeps the unshifted tasks until the choice is made.
+		const before = this.writer?.tasks ?? [];
+		const { criticalInput } = this.shiftState;
+		const changed = [...plan.directIds, ...plan.shifts.map((shift) => shift.id)];
+		const impact = criticalInput
+			? compareCriticalPath(criticalInput(before), criticalInput(plan.tasks), changed)
+			: null;
+		const text = scheduleText(this.currentOptions?.tracking.indonesian ?? false);
+		const preview = buildShiftPreview(before, plan, noteCount, impact, text);
+		this.shiftDialog = openShiftConfirm(this.app, preview, text.shift);
+		try {
+			return await this.shiftDialog.result;
+		} finally {
+			this.shiftDialog = null;
+		}
+	}
+
+	/** The note's own text: Bases reports normalized links without aliases. */
+	private storedProperty(entry: EntrySnapshot, property: string | null): unknown {
+		if (!property) return undefined;
+		const file = this.app.vault.getAbstractFileByPath(entry.path);
+		const frontmatter =
+			file instanceof TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter : undefined;
+		const key = property.slice("note.".length);
+		return frontmatter && Object.hasOwn(frontmatter, key)
+			? frontmatter[key]
+			: storedValue(entry.values.get(property));
 	}
 
 	private async createTask(
@@ -1095,6 +1220,9 @@ export class BasesGanttView extends BasesView {
 
 	onunload(): void {
 		this.scheduleEditsActive = false;
+		this.writer?.dispose();
+		this.shiftDialog?.close();
+		this.shiftDialog = null;
 		this.relations.close();
 		this.scheduleSaveQueues.clear();
 		if (this.refreshTimer !== undefined) this.runtime.win.clearTimeout(this.refreshTimer);

@@ -1275,6 +1275,404 @@ describe("Gantt skeleton (GBETA-004)", () => {
 		mixed.view.onunload();
 	});
 
+	/** A.md 2–6 Mar leads into B.md 9–12 Mar; `moveA` drags A to finish on 10 Mar. */
+	function mountShift(
+		b: Record<string, Value | null> = {},
+		config: Record<string, unknown> = {},
+		more: Array<{ path: string; values: Record<string, Value | null> }> = [],
+	) {
+		const updateRange = vi.fn().mockResolvedValue({ ok: true });
+		const values: Record<string, Value | null> = {
+			"note.start": new DateValue("2026-03-09"),
+			"note.end": new DateValue("2026-03-12"),
+			"note.depends": new LinkValue("A"),
+			...b,
+		};
+		const harness = mount(
+			{
+				ganttReadOnly: false,
+				ganttStart: "note.start",
+				ganttEnd: "note.end",
+				ganttProgress: "note.progress",
+				ganttDependencyFS: "note.depends",
+				ganttDependencyShift: "overlap",
+				...config,
+			},
+			{ date: { updateRange } },
+			{ "note.start": new DateValue("2026-03-02"), "note.end": new DateValue("2026-03-06") },
+			{},
+			[{ path: "B.md", values }, ...more],
+		);
+		const moveA = async (days = 0) => {
+			const props = lastProps(harness);
+			const tasks = props.tasks as Array<Record<string, unknown>>;
+			(props.onTasksChange as (tasks: unknown) => void)(
+				tasks.map((task) =>
+					task.id === "A.md"
+						? {
+								...task,
+								startDate: new Date(Date.UTC(2026, 2, 6 + days)).toISOString(),
+								endDate: new Date(Date.UTC(2026, 2, 11 + days)).toISOString(),
+							}
+						: task,
+				),
+			);
+			await flush();
+			await flush();
+		};
+		const press = async (label: string) => {
+			[...document.querySelectorAll("button")]
+				.find((button) => button.textContent?.startsWith(label))!
+				.click();
+			await flush();
+			await flush();
+		};
+		const written = () => updateRange.mock.calls.map(([path]) => path);
+		return { harness, values, updateRange, moveA, press, written };
+	}
+
+	it("writes every listed note once, in order, only after the second step", async () => {
+		const h = mountShift();
+		await h.moveA();
+		const dialog = document.querySelector('[role="dialog"]')!;
+		expect(dialog.textContent).toContain("12 Mar → 14 Mar");
+		expect(dialog.textContent).toContain("FS · A");
+		await h.press("Continue");
+		expect(h.written()).toEqual([]);
+		await h.press("Shift 2 notes");
+		expect(h.written()).toEqual(["A.md", "B.md"]);
+		h.harness.view.onunload();
+	});
+
+	it("writes only the edited note when the user moves only that", async () => {
+		const h = mountShift();
+		await h.moveA();
+		await h.press("Move only A");
+		expect(h.written()).toEqual(["A.md"]);
+		h.harness.view.onunload();
+	});
+
+	it("shifts by the latest render, not the one that created the writer", async () => {
+		const h = mountShift({ "note.progress": new NumberValue(20) });
+		h.values["note.progress"] = new NumberValue(100);
+		h.harness.refreshData();
+		h.harness.view.onDataUpdated();
+		await h.moveA();
+		expect(document.querySelector('[role="dialog"]')).toBeNull();
+		expect(h.written()).toEqual(["A.md"]);
+		h.harness.view.onunload();
+	});
+
+	it("previews the dates of the latest render", async () => {
+		const h = mountShift();
+		h.values["note.end"] = new DateValue("2026-03-20");
+		h.harness.refreshData();
+		h.harness.view.onDataUpdated();
+		await h.moveA();
+		expect(document.querySelector('[role="dialog"]')!.textContent).toContain("20 Mar → 22 Mar");
+		await h.press("Continue");
+		await h.press("Shift 2 notes");
+		expect(h.written()).toEqual(["A.md", "B.md"]);
+		h.harness.view.onunload();
+	});
+
+	it("lists a successor without a stored finish and never writes one", async () => {
+		const h = mountShift({}, {}, [
+			{
+				path: "C.md",
+				values: { "note.start": new DateValue("2026-03-09"), "note.depends": new LinkValue("A") },
+			},
+		]);
+		await h.moveA();
+		expect(document.querySelector('[role="dialog"]')!.textContent).toContain("C: No finish date");
+		await h.press("Continue");
+		await h.press("Shift 2 notes");
+		expect(h.written()).toEqual(["A.md", "B.md"]);
+		h.harness.view.onunload();
+	});
+
+	it("shifts Date & time notes twice in a row without calling its own write an outside change", async () => {
+		const h = mountShift({
+			"note.start": new DateValue("2026-03-09T09:00"),
+			"note.end": new DateValue("2026-03-12T17:00"),
+		});
+		await h.moveA();
+		expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+		await h.press("Continue");
+		await h.press("Shift 2 notes");
+		expect(h.written()).toEqual(["A.md", "B.md"]);
+		// The note already holds the written dates, while the refresh has not been rendered yet.
+		const last = h.updateRange.mock.calls.at(-1)! as string[];
+		expect(last).toEqual([
+			"B.md",
+			"note.start",
+			"2026-03-11T00:00",
+			"note.end",
+			"2026-03-14T08:00",
+		]);
+		h.values["note.start"] = new DateValue(last[2]!);
+		h.values["note.end"] = new DateValue(last[4]!);
+		h.harness.refreshData();
+		await h.moveA(2);
+		await h.press("Continue");
+		await h.press("Shift 2 notes");
+		expect(h.written()).toEqual(["A.md", "B.md", "A.md", "B.md"]);
+		h.harness.view.onunload();
+	});
+
+	it("shows critical path impact only while that option is on", async () => {
+		for (const on of [false, true]) {
+			const h = mountShift({}, { ganttCriticalPath: on });
+			await h.moveA();
+			const text = document.querySelector('[role="dialog"]')!.textContent!;
+			expect(text).toContain("Notes hidden by the filter");
+			expect(text.includes("critical")).toBe(on);
+			await h.press("Cancel");
+			h.harness.view.onunload();
+		}
+	});
+
+	it("asks before an FS successor shift and writes nothing when the preview is cancelled", async () => {
+		const date = { updateRange: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{
+				ganttReadOnly: false,
+				ganttStart: "note.start",
+				ganttEnd: "note.end",
+				ganttDependencyFS: "note.depends",
+				ganttDependencyShift: "overlap",
+			},
+			{ date },
+			{
+				"note.start": new DateValue("2026-03-02"),
+				"note.end": new DateValue("2026-03-06"),
+			},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-03-09"),
+						"note.end": new DateValue("2026-03-12"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const props = lastProps(harness);
+		const tasks = props.tasks as Array<Record<string, unknown>>;
+		expect(tasks.find((task) => task.id === "B.md")?.dependencies).toEqual([
+			{ targetId: "A.md", type: "FS" },
+		]);
+		const moved = tasks.map((task) =>
+			task.id === "A.md"
+				? { ...task, startDate: "2026-03-05T00:00:00.000Z", endDate: "2026-03-10T00:00:00.000Z" }
+				: task,
+		);
+		(props.onTasksChange as (tasks: typeof moved) => void)(moved);
+		const writer = (
+			harness.view as unknown as {
+				writer: {
+					options: { readStored?: (ids: readonly string[]) => ReadonlyMap<string, unknown> };
+				};
+			}
+		).writer;
+		expect(writer.options.readStored?.(["A.md", "B.md"])).toEqual(
+			new Map([
+				["A.md", { start: "2026-03-02", end: "2026-03-06", links: "" }],
+				["B.md", { start: "2026-03-09", end: "2026-03-12", links: "FS:A.md" }],
+			]),
+		);
+		await flush();
+		await flush();
+		expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+		expect(date.updateRange).not.toHaveBeenCalled();
+		[...document.querySelectorAll("button")]
+			.find((button) => button.textContent === "Cancel")
+			?.click();
+		await flush();
+		expect(date.updateRange).not.toHaveBeenCalled();
+		expect((lastProps(harness).tasks as Array<Record<string, unknown>>)[0]).toMatchObject({
+			startDate: "2026-03-02",
+		});
+		harness.view.onunload();
+	});
+
+	it("aborts through the view when frontmatter changes while the confirmation is open", async () => {
+		const date = { updateRange: vi.fn().mockResolvedValue({ ok: true }) };
+		const frontmatterByPath = {
+			"A.md": { start: "2026-03-02", end: "2026-03-06" },
+			"B.md": { start: "2026-03-09", end: "2026-03-12", depends: "[[A]]" },
+		};
+		const noticeStart = notices.length;
+		const harness = mount(
+			{
+				ganttReadOnly: false,
+				ganttStart: "note.start",
+				ganttEnd: "note.end",
+				ganttDependencyFS: "note.depends",
+				ganttDependencyShift: "overlap",
+			},
+			{ date },
+			{
+				"note.start": new DateValue("2026-03-02"),
+				"note.end": new DateValue("2026-03-06"),
+			},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-03-09"),
+						"note.end": new DateValue("2026-03-12"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+			frontmatterByPath,
+		);
+		const props = lastProps(harness);
+		const tasks = props.tasks as Array<Record<string, unknown>>;
+		const moved = tasks.map((task) =>
+			task.id === "A.md"
+				? { ...task, startDate: "2026-03-05T00:00:00.000Z", endDate: "2026-03-10T00:00:00.000Z" }
+				: task,
+		);
+		(props.onTasksChange as (tasks: typeof moved) => void)(moved);
+		await flush();
+		await flush();
+		expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+		frontmatterByPath["A.md"].start = "2026-03-03";
+		[...document.querySelectorAll("button")]
+			.find((button) => button.textContent === "Continue")
+			?.click();
+		[...document.querySelectorAll("button")]
+			.find((button) => button.textContent?.startsWith("Shift "))
+			?.click();
+		await flush();
+		expect(date.updateRange).not.toHaveBeenCalled();
+		expect(notices.slice(noticeStart).at(-1)).toContain("outside the chart");
+		harness.view.onunload();
+	});
+
+	it("holds Bases updates during the dialog and renders once after Cancel", async () => {
+		const date = { updateRange: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{
+				ganttReadOnly: false,
+				ganttStart: "note.start",
+				ganttEnd: "note.end",
+				ganttDependencyFS: "note.depends",
+				ganttDependencyShift: "overlap",
+			},
+			{ date },
+			{
+				"note.start": new DateValue("2026-03-02"),
+				"note.end": new DateValue("2026-03-06"),
+			},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-03-09"),
+						"note.end": new DateValue("2026-03-12"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const props = lastProps(harness);
+		const moved = (props.tasks as Array<Record<string, unknown>>).map((task) =>
+			task.id === "A.md"
+				? { ...task, startDate: "2026-03-05T00:00:00.000Z", endDate: "2026-03-10T00:00:00.000Z" }
+				: task,
+		);
+		(props.onTasksChange as (tasks: typeof moved) => void)(moved);
+		await flush();
+		await flush();
+		const beforeRefresh = harness.renders.length;
+		harness.view.onDataUpdated();
+		expect(harness.renders).toHaveLength(beforeRefresh);
+		[...document.querySelectorAll("button")]
+			.find((button) => button.textContent === "Cancel")
+			?.click();
+		await flush();
+		expect(harness.renders).toHaveLength(beforeRefresh + 1);
+		harness.view.onunload();
+	});
+
+	it("disposes the writer and closes the confirmation before unloading the chart", async () => {
+		const date = { updateRange: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{
+				ganttReadOnly: false,
+				ganttStart: "note.start",
+				ganttEnd: "note.end",
+				ganttDependencyFS: "note.depends",
+				ganttDependencyShift: "overlap",
+			},
+			{ date },
+			{
+				"note.start": new DateValue("2026-03-02"),
+				"note.end": new DateValue("2026-03-06"),
+			},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-03-09"),
+						"note.end": new DateValue("2026-03-12"),
+						"note.depends": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const props = lastProps(harness);
+		const moved = (props.tasks as Array<Record<string, unknown>>).map((task) =>
+			task.id === "A.md"
+				? { ...task, startDate: "2026-03-05T00:00:00.000Z", endDate: "2026-03-10T00:00:00.000Z" }
+				: task,
+		);
+		(props.onTasksChange as (tasks: typeof moved) => void)(moved);
+		await flush();
+		await flush();
+		expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+		const order: string[] = [];
+		const internals = harness.view as unknown as {
+			writer: { dispose: () => void };
+			chart: { dispose: () => void };
+			shiftDialog: { close: () => void } | null;
+		};
+		const originalWriterDispose = internals.writer.dispose.bind(internals.writer);
+		const originalChartDispose = internals.chart.dispose.bind(internals.chart);
+		const originalDialogClose = internals.shiftDialog!.close.bind(internals.shiftDialog);
+		const dispose = vi.spyOn(internals.writer, "dispose").mockImplementation(() => {
+			order.push("writer");
+			originalWriterDispose();
+		});
+		const chartDispose = vi.spyOn(internals.chart, "dispose").mockImplementation(() => {
+			order.push("chart");
+			originalChartDispose();
+		});
+		const close = vi.spyOn(internals.shiftDialog!, "close").mockImplementation(() => {
+			order.push("dialog");
+			originalDialogClose();
+		});
+		const renders = harness.renders.length;
+		harness.view.onunload();
+		await flush();
+		expect(dispose).toHaveBeenCalledOnce();
+		expect(close).toHaveBeenCalledOnce();
+		expect(chartDispose).toHaveBeenCalledOnce();
+		expect(order).toEqual(["writer", "dialog", "chart"]);
+		expect(document.querySelector('[role="dialog"]')).toBeNull();
+		expect(harness.renders).toHaveLength(renders + 1);
+		expect(harness.renders.at(-1)).toBeNull();
+		expect(date.updateRange).not.toHaveBeenCalled();
+	});
+
 	it("keeps an undated phase link in checks and the inspector without a chart arrow or remove action", () => {
 		const harness = mount(
 			{

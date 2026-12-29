@@ -217,6 +217,14 @@ describe("Bases to Gantt task mapping (GBETA-008)", () => {
 		expect(schema).toContain('"key":"ganttDependencyFS","displayName":"Depends on"');
 	});
 
+	it("honors the stored shift policy when multiple relation types are mapped", () => {
+		const value = options({
+			ganttDependencySS: "note.ss",
+			ganttDependencyShift: "overlap",
+		});
+		expect(value.dependencyShift).toBe("overlap");
+	});
+
 	it("labels all mapped dependency types for relation editing", () => {
 		const schema = JSON.stringify(getGanttViewOptions({} as never));
 		expect(schema).toContain('"key":"ganttDependencySS","displayName":"Start to start"');
@@ -480,7 +488,7 @@ describe("Schedule tracking options", () => {
 		expect(result.tasks[0]?.progress).toBe(45);
 	});
 
-	it("keeps dependency shifts off in mixed views", () => {
+	it("honors the stored shift policy in mixed views", () => {
 		const config = options({
 			ganttStart: "note.start",
 			ganttDependencyFS: "note.fs",
@@ -493,7 +501,7 @@ describe("Schedule tracking options", () => {
 		expect(config).toMatchObject({
 			linkTypes: ["FS", "SS", "FF", "SF"],
 			editableLinkTypes: ["FS", "SS", "FF", "SF"],
-			dependencyShift: "none",
+			dependencyShift: "overlap",
 		});
 		const result = mapSnapshotsToGanttTasks(
 			[

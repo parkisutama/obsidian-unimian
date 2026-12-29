@@ -98,7 +98,6 @@ export interface GanttOptions {
 	linkTypes: readonly DependencyType[];
 	/** Mapped to a note property that no other relation type uses. */
 	editableLinkTypes: readonly DependencyType[];
-	mixedDependencies: boolean;
 	scale: GanttScale;
 	showNonWorkingDays: boolean;
 	workingWeekdays: string;
@@ -214,7 +213,6 @@ export function readGanttOptions(config: BasesViewConfig): GanttOptions {
 			linkTypes.every((other) => other === type || relationProperty(links, other) !== id)
 		);
 	});
-	const mixedDependencies = Boolean(dependsOnSS || dependsOnFF || dependsOnSF);
 	const readOnly = tracking.conflict || r.getBoolean("ganttReadOnly", true);
 	return {
 		tracking,
@@ -228,7 +226,6 @@ export function readGanttOptions(config: BasesViewConfig): GanttOptions {
 		...links,
 		linkTypes,
 		editableLinkTypes,
-		mixedDependencies,
 		scale: r.getEnum("ganttScale", GANTT_SCALES, "month"),
 		showNonWorkingDays: r.getBoolean("ganttShowNonWorkingDays", true),
 		workingWeekdays: r.getString("ganttWorkingWeekdays", "1,2,3,4,5"),
@@ -256,9 +253,7 @@ export function readGanttOptions(config: BasesViewConfig): GanttOptions {
 			!readOnly && editableLinkTypes.length > 0 && r.getBoolean("ganttAllowLinkDelete", true),
 		allowReorder: r.getBoolean("ganttAllowReorder", true),
 		allowTaskCreate: r.getBoolean("ganttAllowTaskCreate", true),
-		dependencyShift: mixedDependencies
-			? "none"
-			: r.getEnum("ganttDependencyShift", GANTT_DEPENDENCY_SHIFTS, "none"),
+		dependencyShift: r.getEnum("ganttDependencyShift", GANTT_DEPENDENCY_SHIFTS, "none"),
 		writePhaseDates: r.getBoolean("ganttWritePhaseDates", false),
 		templatePath: r.getOptionalString("ganttTemplatePath") ?? "",
 		targetFolder: r.getOptionalString("ganttTargetFolder") ?? "",

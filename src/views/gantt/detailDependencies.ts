@@ -6,7 +6,7 @@ import { type ComponentChild, h } from "preact";
 import type { CriticalNetwork, CriticalTask } from "../../core/gantt/criticalPath";
 import type { DependencyViolation } from "../../core/gantt/dependencyStatus";
 import type { MissingPredecessor } from "../../core/gantt/taskFacts";
-import { formatShift, type ScheduleText } from "./scheduleText";
+import { formatBoundary, formatShift, type ScheduleText } from "./scheduleText";
 
 export interface GanttLinkedTask {
 	id: string;
@@ -46,19 +46,6 @@ function basename(path: string): string {
 	return name.toLowerCase().endsWith(".md") ? name.slice(0, -3) : name;
 }
 
-const DAY_MS = 86_400_000;
-
-/** Network finishes are exclusive, so midnight belongs to the day before. */
-function finishDate(finish: number, locale: string): string {
-	const wholeDay = finish % DAY_MS === 0;
-	return new Intl.DateTimeFormat(locale, {
-		day: "numeric",
-		month: "short",
-		...(wholeDay ? {} : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
-		timeZone: "UTC",
-	}).format(wholeDay ? finish - DAY_MS : finish);
-}
-
 function renderCritical(
 	taskId: string,
 	{ task, network, name }: NonNullable<GanttDependencyInfo["critical"]>,
@@ -93,7 +80,7 @@ function renderCritical(
 		{ class: "unimian-gantt-detail__critical" },
 		h("div", { class: "unimian-gantt-detail__section-title" }, text.labels.criticalPath),
 		measured && task.float !== undefined && network.finish !== undefined
-			? row(text.criticalFloat(finishDate(network.finish, text.locale)), task.float)
+			? row(text.criticalFloat(formatBoundary(network.finish, "end", text.locale)), task.float)
 			: null,
 		measured && task.reserve
 			? row(text.criticalReserve(label(task.reserve.deadlineId)), task.reserve.value)
