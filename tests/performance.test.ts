@@ -24,6 +24,11 @@ import type { ComponentChild, VNode } from "preact";
 import { h } from "preact";
 import { render } from "preact/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	analyzeCriticalPath,
+	annotateCriticalPath,
+	CRITICAL_CLASS,
+} from "../src/core/gantt/criticalPath";
 import type { MutationResult } from "../src/platform/mutations/types";
 import { BasesGanttView } from "../src/views/gantt";
 import type { ChartRender } from "../src/views/gantt/chartHost";
@@ -152,10 +157,35 @@ describe("Gantt bounded initial render (PERF-001)", () => {
 			}) as DOMRect;
 
 		try {
-			const tasks = largeGanttTasks(2000);
+			const tasks = largeGanttTasks(2000).map((task, index, all) => ({
+				...task,
+				startDate: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+				endDate: new Date(Date.UTC(2026, 0, index + 5)).toISOString(),
+				...(index > 0
+					? { dependencies: [{ targetId: all[index - 1]!.id, type: "FS" as const }] }
+					: {}),
+			}));
+			const open = {
+				kind: "work" as const,
+				finished: false,
+				startObserved: false,
+				outdated: false,
+				unreadable: false,
+			};
+			const criticalPath = analyzeCriticalPath({
+				tasks,
+				facts: new Map(tasks.map((task) => [task.id, open])),
+				coverage: {
+					missing: new Map(),
+					undatedSuccessors: new Map(),
+					undatedChildren: new Map(),
+				},
+			});
+			const chartTasks = annotateCriticalPath(tasks, criticalPath);
+			expect(chartTasks.at(-1)?.className).toContain(CRITICAL_CLASS);
 			render(
 				h(ReactGanttChart, {
-					tasks,
+					tasks: chartTasks,
 					height: 600,
 					width: 1000,
 					rowHeight: 40,

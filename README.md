@@ -57,7 +57,9 @@ whole project is then governed by GPL v3. The original MIT copyright notice is p
   [@jaeungkim/gantt-chart](https://github.com/jaeungkim/gantt-chart). Parent notes and native Bases
   grouping become phases, finish-to-start dependencies are drawn and edited on the chart, and
   moving, resizing, progress, links, order, and note creation are written back to your properties.
-  Blocking and date conflicts are derived from Depends on. See the
+  Waiting work and date conflicts are derived from finish-to-start, start-to-start,
+  finish-to-finish and start-to-finish links. The view can also show critical-path float to a network finish and reserve to a linked deadline,
+  with warnings when it cannot calculate those values. See the
   [Gantt documentation](https://github.com/parkisutama/obsidian-univeritas/blob/main/docs/unimian/gantt-view.md) for goal-based recipes and option relationships.
 - **Timeline view** — Grouped, virtualized date ranges plus quick placement of unscheduled notes
   into user-selected start/end properties, with no task-schema assumptions. See the
@@ -311,7 +313,7 @@ are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 | Dependency | License | Copyright | Notes |
 | --- | --- | --- | --- |
 | [obsidian-bases-gantt](https://github.com/lhassa8/obsidian-bases-gantt) | MIT | Lars Tray | Adapted plugin code (attribution under review) |
-| [Gantt Chart](https://github.com/jaeungkim/gantt-chart) | MIT | jaeungkim | Gantt view (`@jaeungkim/gantt-chart`; JavaScript and stylesheet, unmodified), including its inlined [Day.js](https://github.com/iamkun/dayjs) and [Zustand](https://github.com/pmndrs/zustand) |
+| [Gantt Chart](https://github.com/jaeungkim/gantt-chart) | MIT | jaeungkim | Gantt view (`@jaeungkim/gantt-chart`; JavaScript and stylesheet, from a pinned, modified [fork](https://github.com/parkisutama/gantt-chart)), including its inlined [Day.js](https://github.com/iamkun/dayjs) and [Zustand](https://github.com/pmndrs/zustand) |
 | [FullCalendar](https://fullcalendar.io/) | MIT | Adam Shaw | Calendar view (`fullcalendar`, `@full-ui/headless-calendar`, `temporal-polyfill`, `temporal-utils`; JavaScript and stylesheets) |
 | [Preact](https://preactjs.com/) | MIT | Jason Miller | Rendering library used by FullCalendar, and the runtime the Gantt view's React-targeting library runs on |
 

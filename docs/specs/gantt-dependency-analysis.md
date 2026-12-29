@@ -21,7 +21,8 @@ and reserve to a linked deadline, and calculate each connected network separatel
 objection: dates as entered, current forecast for open work, actual dates for finished work, calendar
 days, Incomplete for cycles and filtered predecessors, off by default, and no red.
 
-Not yet confirmed: every item in §8, including the finished rule in §4.
+The implementation follows the decisions above. See §8 for the original approval
+questions and their recorded outcomes.
 
 ### Approaches considered
 
@@ -46,7 +47,7 @@ March 10 is March 11 00:00. Date and Date & time values share one time axis with
 
 - Equality satisfies a link. The shortfall is the size of a negative gap.
 - A milestone is an instant at its exclusive finish: `S = F`. Work finishing on March 10 therefore
-  satisfies an FS link into a milestone dated March 10. Today that pair is reported as a conflict.
+  satisfies an FS link into a milestone dated March 10 because the exclusive endpoints are equal.
   Ordinary work starting on March 10 still conflicts with that milestone as its predecessor.
 - Show whole days when the shortfall divides evenly, otherwise hours and minutes.
 - The inspector lists each link with its type and result, for example `FF Testing — finishes 2 days
@@ -169,47 +170,65 @@ The type changes the result. A is March 2–5, B is March 4–8, C is March 9–
 
 With FS, B and C are each pushed by 2 days and also show −2.
 
-### 5.4 When values are withheld or qualified
+### 5.4 Option, withheld values and qualifications
 
-Show **Incomplete** with reasons, and no float, reserve or critical style, when a network contains:
+**Show critical path** (`ganttCriticalPath`) is off by default. When enabled, it
+calculates critical-path values without writing notes or `.base` files. It works
+with schedule tracking either on or off. Tasks with no dependency have no critical
+path block. Finished tasks also have no critical path block.
 
-- a cycle or self-link;
-- an open task whose predecessor is outside the view's filter, has no planned start, or cannot be found;
-- an open task with a visible successor that has no planned start and is not finished;
-- a phase link where an unfinished child has no planned start;
-- a phase link that is not exact (§5.2);
-- open work with an actual or forecast date that cannot be read.
+For measured open work, the inspector can show:
 
-A missing predecessor of a phase affects all its open leaf tasks. One network's problem does not affect
-another. Ignore missing links of finished work.
+- **Float to `<date>`**: how much the task can slip while keeping the displayed
+  finish of its linked network. Zero or negative float is critical.
+- **Reserve to `<deadline>`**: how much the task can slip before reaching the
+  nearest linked deadline. A task with no path to a deadline has no reserve value.
 
-**Out of sequence.** If a successor's linked boundary is fixed while its predecessor's is still open,
-that predecessor no longer has a meaningful limit. For example, Konstruksi started before Desain
-finished. Show **Out of sequence** with the link and no float or reserve for the predecessor. Do the same
-for open work that leads into it, because its values depend on the predecessor's. Other tasks keep their
-values. A successor that is a deadline never causes this.
+The inspector shows **Incomplete** instead of figures when the network cannot be
+measured. Its reason text means:
 
-**Outdated.** Keep the values but add **Some dates have passed**, naming the tasks, when open work has no
-current forecast and either:
+- **Cycle**: dependency links form a cycle, including a self-link.
+- **Phase link cannot be measured**: the link type cannot be represented exactly
+  for a phase. See §5.2.
+- **Missing predecessor**: an open task has a predecessor that the chart cannot show. The detail identifies whether it is outside this view, unscheduled,
+  or an unresolved link.
+- **Successor without dates**: an open task has an unfinished successor with no planned start.
+- **Phase task without dates**: a linked phase has an unfinished child with no planned start.
+- **Unreadable date**: an open task has a malformed actual or forecast date.
 
-- its finish is before the Status date, or
-- it is ordinary work, Actual start is mapped, no start is observed and its planned start is before
-  the Status date.
+An incomplete reason withholds float, reserve and critical styling for that
+network. A missing predecessor of a phase affects its open leaf tasks. Missing
+links of finished work are ignored. A problem in one network does not affect
+another.
 
-The remaining dates may be too optimistic.
+**Out of sequence** means a successor's linked boundary is fixed while its
+predecessor's is still open. For example, Konstruksi started before Desain
+finished. The affected predecessor and open work leading into it show the link
+and reason instead of figures. Other tasks keep their values. A deadline
+successor does not cause this state.
 
-Known limit: a Base cannot report a filtered-out note that depends on a visible one, or a filtered-out
-child of a visible phase. The inspector describes results as "in this view".
+**Outdated** does not withhold values. The inspector adds **Some dates have
+passed** and names the affected open tasks when a Status date is set, there is
+no current forecast, and either the planned finish is before the Status date,
+or the task is ordinary work with Actual start mapped, no observed start, and a
+planned start before the Status date. The remaining dates may be too optimistic.
+Without a Status date, outdated work cannot be detected.
+
+Known limit: a Base cannot report a filtered-out note that depends on a visible
+one, or a filtered-out child of a visible phase. The inspector describes results
+as "in this view".
 
 ### 5.5 Presentation
 
-- Add **Show critical path** (`ganttCriticalPath`), off by default. It works without tracking.
+- Critical-path behavior and the **Show critical path** option are described in §5.4.
 - Critical bars get a thick outline in the normal text color and the word Critical / Kritis before
   the task name. A conflict keeps its red outline, and the critical word remains.
-- The inspector's Dependencies section shows float with the network finish date, reserve with the
-  deadline name, and any Incomplete, Out of sequence or outdated reason. A pushed task also
-  shows how far its predecessors push it. Its heading includes Critical when collapsed.
-- With the option off, calculate nothing and change nothing on screen.
+- The inspector's Dependencies section shows the values and qualifications described in §5.4.
+  A pushed task also shows how far its predecessors push it. Its heading includes Critical when
+  collapsed.
+- Schedule-health labels remain English for both tracking languages; other critical-path text
+  follows the selected tracking language.
+- With the option off, do not calculate or apply critical-path styling.
 
 ## 6. Example inspector section
 
@@ -236,7 +255,9 @@ child of a visible phase. The inspector describes results as "in this view".
   every pair of leaves.
 - Native checks: both themes, narrow panes, task list hidden, a compact bar and a critical milestone.
 
-## 8. Calls for maintainer approval
+## 8. Original approval questions
+
+The implementation follows these decisions and the rules in §§3–5.
 
 1. Finished means 100% progress or an observed actual finish.
 2. An event or deadline counts as the end of its day, which removes a current false FS conflict.

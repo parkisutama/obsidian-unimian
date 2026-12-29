@@ -38,7 +38,7 @@ matured. The removal workstream in §11 deleted it; the old id is retained here 
 | D2 | Write access | Approved: Gantt may write, **only** through `src/platform/mutations` capabilities, never by calling `processFrontMatter`/`vault.modify` from `src/views/gantt/`. Recorded as a precedent with plugin-compatibility consequences in [view-write-access.md](../architecture/view-write-access.md). |
 | D3 | View ID | **Amended 2026-09-21; identity superseded 2026-09-29.** The runtime id is `unimian-gantt`. Before the Unimian rebrand, `wise-view-gantt` was permanent and stored option keys used the plain `gantt*` prefix. The 2026-09-29 identity rename changes only the registered id; stored option keys, their one-time imports, and view behavior remain as specified. A `.base` file using `wise-view-gantt` must have its type updated manually. |
 | D4 | Phases | A phase is a **parent note** referenced by the configured Parent property, **and** each Bases `Group by` group becomes a synthetic, read-only phase row. |
-| D5 | Dependency UX | One Bases-configured **Depends on** list-of-links property. Every stored edge is finish-to-start (FS). Users create/delete it through the line on the chart or the relation property; FS/SS/FF/SF codes are not exposed in the primary UX. |
+| D5 | Dependency UX | Bases-configured dependency properties are read as typed FS, SS, FF and SF links. The chart draws and removes FS links only; mapped SS, FF and SF links are read-only. |
 | D6 | Schedule response | A three-state **When predecessor moves** policy: do not shift; shift only to resolve overlap; or shift by the same delta and maintain the gap. Every automatic move preserves successor duration and is cycle-safe. |
 | D7 | Date storage | Local, floating values: `Date` properties as `YYYY-MM-DD` (end date **inclusive**), `Date & time` properties as `YYYY-MM-DDTHH:mm` with no offset. ISO strings with `Z`/offset are converted for display to the runtime local timezone but never produced. When configured values carry a zone, the detail UI identifies the runtime context (for example `Local time · Asia/Jakarta`); it does not imply that the stored offset was preserved. A future zoned-write mode requires a separate plugin-compatibility decision. |
 | D8 | Obsidian integration | Click opens the note (modifier = new tab, per existing navigation helpers) and Ctrl/Cmd-hover shows Page Preview. |
@@ -69,7 +69,7 @@ matured. The removal workstream in §11 deleted it; the old id is retained here 
 | `color` | Color-by property via the existing `ColorResolver` | |
 | `parentId` | Parent property (link) resolved to a path, or the synthetic group phase id | See §3.3. |
 | `sequence` | Computed, never stored | Depth-first numbering of the phase tree (`1`, `1.1`, `1.2`, `2`, …). Sibling order = Order property ascending when configured, else Bases sort order. |
-| `dependencies` | Depends on property | Each resolved predecessor link becomes `{ targetId: path, type: 'FS' }`. Unresolved links remain untouched in frontmatter and are not drawn. The type is an adapter detail, not user-authored data. |
+| `dependencies` | Depends on and the optional Start to start, Finish to finish and Start to finish properties | Resolved links retain their configured FS, SS, FF or SF type. Unresolved links remain untouched in frontmatter and are not drawn. |
 | `readOnly` / `allow*` | Synthetic rows; formula-backed properties | Synthetic phase rows are read-only. A task whose date property is a formula has `allowMove`/`allowResize` off. |
 
 ### 3.3 Phases (D4)
@@ -185,10 +185,9 @@ gesture (cycle-safe). Completed/progress state does not change the date rule in 
 by several predecessors, the latest required start wins. The policy is calculated in
 `src/core/gantt/` so it can be unit-tested without Obsidian.
 
-FS/SS/FF/SF remain useful scheduling vocabulary and may inform a future critical-path analysis,
-but they are not four manual properties in Gantt v1. Critical path, slack, and violated-edge
-indicators are derived/descriptive outputs from the dependency graph and dates; they must not add
-frontmatter merely to explain the visualization.
+FS, SS, FF and SF links are read from the configured relation properties. Conflict checks and
+critical-path analysis are derived from the dependency graph and dates; they do not add frontmatter.
+The chart's link-drawing and removal controls remain FS-only.
 
 ### 3.5.1 Derived blocking (no extra property)
 
@@ -196,14 +195,15 @@ frontmatter merely to explain the visualization.
 the dependency graph every time and never stored, so there is no second property to drift out of
 sync (see the derived-output rule in §3.5).
 
-| Derived state | Rule (finish-to-start only) | Shown as |
+| Derived state | Rule | Shown as |
 |---|---|---|
-| Blocks | Tasks whose Depends on contains this task | "Blocks" section in the detail panel, each entry opens its note |
-| Blocked | A predecessor has progress below 100 (unset counts as 0). Needs a Progress property; without one completion is unknown and the state is not shown | Faded bar and a grey edge on the list row; "Waiting on N unfinished predecessors" in the detail panel |
-| Date conflict | A predecessor ends after this task starts (ends are exclusive, so touching is fine) | Red outline on the bar and a red edge on the list row; "Starts before N predecessors finish" in the detail panel |
+| Blocks | Tasks whose dependency property contains this task, for any of FS, SS, FF or SF | "Blocks" section in the detail panel, each entry opens its note |
+| Blocked | An FS predecessor is unfinished. A predecessor is finished at 100% progress or when an actual finish is recorded. A deadline milestone is never finished and never makes a successor wait. Waiting is shown only when Progress is mapped or schedule tracking maps Actual end. | Faded bar and a grey edge on the list row; "Waiting on N unfinished predecessors" in the detail panel |
+| Date conflict | The planned dates violate an FS, SS, FF or SF link. The endpoint rules are in [dependency analysis §3](gantt-dependency-analysis.md#3-conflict-rules). | Red outline on the bar and a red edge on the list row; the detail list reports each link's type and shortfall |
 
-The detail panel's Depends on list shows note names and opens the note on click. "Finished" means
-progress 100 in v1; a status-property definition is deferred (§12).
+The detail panel's Depends on list shows note names and opens the note on click.
+SS, FF and SF links can be checked, but drawing and removing those types from the chart
+is unavailable. The chart can draw and remove FS links only.
 
 ### 3.6 Bases view options
 
@@ -211,7 +211,8 @@ Keys are Gantt's own; none are shared with the Frappe view's config so the two v
 fight over a `.base` file.
 
 - **Properties:** Start date, End date, Label, Parent (phase), Order, Progress, Color by,
-  Depends on.
+  Depends on (FS), Start to start (read only), Finish to finish (read only), Start to finish
+  (read only).
 - **Schedule tracking:** Enable schedule tracking, Baseline start, Baseline end, Actual start,
   Actual end, Forecast end, Milestone property, Milestone deadline value, Milestone event value,
   Tracking language, Compare against, Status date, Show baseline, Show actual work, Show forecast,
@@ -222,7 +223,8 @@ fight over a `.base` file.
   `YYYY-MM-DD`), Snap to working days, First day of week, Zoom with Ctrl/Cmd + wheel,
   Infinite scroll, Scroll to today on open.
 - **Layout:** Phases (hierarchy), Task list, Row numbers, Detail panel, Show progress,
-  Tooltip, Row height (reuses mapped tasks and updates the chart layout).
+  Tooltip, Show critical path (off by default), Row height (reuses mapped tasks and updates the
+  chart layout).
 - **Editing:** Read only, Move bars, Resize bars, Edit progress, Draw dependencies, Delete
   dependencies, Reorder rows, Create by drawing, When predecessor moves (do not shift / shift
   only on overlap / shift and maintain time), Write phase dates.
@@ -240,9 +242,13 @@ fight over a `.base` file.
 - **Theme:** `theme` prop set from `body.theme-dark` (observed), and `--gantt-*` tokens mapped to
   Obsidian CSS variables in `src/styles/views/gantt.css`. The library stylesheet is merged
   through the existing CSS merge plugin without rewriting (it has no `:root` selectors).
-- **Detail panel (D9):** note title (opens the note), start/end, progress, Depends on links
-  (each removable), and the Base's visible properties (`config.getOrder()`)
-  rendered read-only. Date/progress fields and Duration are editable and write back via §3.4.
+- **Detail panel (D9):** note title (opens the note), start/end, progress, dependency links and
+  the Base's visible properties (`config.getOrder()`) rendered read-only. FS links are removable;
+  mapped SS, FF and SF links are displayed but cannot be removed in the chart. When **Show
+  critical path** is on, Dependencies can show Float to a network finish, Reserve to a linked
+  deadline, or a qualification instead of figures. See
+  [dependency analysis §5](gantt-dependency-analysis.md#5-critical-path). Date/progress fields
+  and Duration are editable and write back via §3.4.
   A mixed Date & time Start / Date-only End is shown and persisted with Date & time precision for
   End as soon as End or Duration is edited.
 - **Click / hover (D8):** `onTaskClick` opens the note through the existing navigation helper
@@ -278,8 +284,9 @@ user opts in). A development-build base saved with `type: wise-view-gantt-beta` 
   commands (D6). Recorded as follow-ups in §12, not planned.
 - Moving rows into a synthetic Bases group phase (would require writing the group-by property,
   which may be a formula).
-- Critical-path/slack calculation and advanced SS/FF/SF scheduling. These are descriptive
-  follow-ups, not additional manual properties in v1.
+- Automatic status changes.
+- Not available yet, but planned in [controlled changes](gantt-controlled-changes.md): drawing and
+  removing SS, FF and SF links, and confirmation before automatic shifts.
 - PDF/image export, resource/workload views, multi-select editing (not in the library).
 - Localising the library's own built-in strings (English only upstream).
 - Redesigning note creation — `docs/specs/note-template.md` owns that; Gantt calls the
@@ -386,13 +393,10 @@ The removal workstream is [gantt-frappe-removal.md](gantt-frappe-removal.md).
 
 ## 12. Follow-ups (not planned)
 
-- A status-property definition of "finished" for the blocked state, instead of progress 100.
-- "Ready to start" filter and critical-path highlighting built on the same derived graph.
+- A status-property definition of "finished" for the blocked state, in addition to 100% progress
+  and a recorded actual finish.
+- "Ready to start" filtering built on the same derived graph.
 - Expected progress on Gantt.
-- Descriptive critical-path, slack, and violated-dependency analysis derived from the graph and
-  dates; no additional user-authored relationship text.
-- Advanced SS/FF/SF relationships only if a later design provides equally simple visual creation
-  and lossless Bases-compatible persistence.
 - Sub-day scales (requires upstream support for custom scales or a fork).
 - Context menu and command-palette commands for Gantt.
 - Moving rows between synthetic Bases group phases.

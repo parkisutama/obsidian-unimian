@@ -1,8 +1,25 @@
 # Dependency task logic for Gantt
 
-Proposed extension to [Gantt §3.5](../../docs/specs/gantt.md). The adapter now displays all four types. Writes and scheduling remain FS-only in views without additional type mappings.
-Before implementation, update D5 and §§3.2–3.6 together and review the scoped dependency grant.
+Extension to [Gantt §3.5](../../docs/specs/gantt.md). The adapter reads all four
+types for conflict checks and critical-path analysis. The chart still draws and
+removes FS links only.
 No automatic changes to status, progress, hierarchy, baseline, actual or forecast dates.
+
+## Implementation status
+
+Package 2 conflict reporting and critical-path analysis are implemented. All four
+relation types are checked for conflicts. **Show critical path** is off by default
+and reads dates without writing note data; see the
+[dependency analysis spec](../../docs/specs/gantt-dependency-analysis.md).
+
+Package 3 remains:
+
+- Drawing and removing SS, FF and SF links from the chart.
+- Adding a confirmation step before automatic shifts. Current automatic shifts
+  have no confirmation step.
+
+The recorded decisions below describe the intended package 3 behavior and remain
+the decision record; they are not claims that package 3 behavior is implemented.
 
 ## Decisions from 2026-12-26
 
@@ -29,16 +46,17 @@ No automatic changes to status, progress, hierarchy, baseline, actual or forecas
   current forecast for open work and actual dates for finished work. Count calendar days. Show
   Incomplete for cycles or predecessors hidden by a filter. Keep it off by default, write nothing
   and avoid red for the critical style.
-- Proposed, not yet confirmed: leave tasks without any dependency out of the analysis. Projects
+- Implemented: tasks without any dependency are left out of critical-path analysis. Projects
   joined by a dependency count as one network.
-- Proposed, not yet confirmed: a predecessor counts as finished at 100% progress or with an
-  observed actual finish. A deadline milestone never produces a waiting state.
+- Implemented: a predecessor counts as finished at 100% progress or with an observed actual finish.
+  A deadline milestone never produces a waiting state.
 
 ## Vault and view contract
 
-Configure four optional List properties on the successor. Keep `ganttDependencyFS` and its
-existing list or text storage. Add `ganttDependencySS`, `ganttDependencyFF` and `ganttDependencySF`.
-Existing Bases need no migration. A note may omit any unused property.
+The view maps four optional properties on the successor: `ganttDependencyFS`,
+`ganttDependencySS`, `ganttDependencyFF` and `ganttDependencySF`. FS retains its
+existing list or text storage. Existing Bases need no migration. A note may omit
+any unused property. SS, FF and SF are read-only in the chart.
 
 Example for `Launch.md` with four predecessors.
 
