@@ -9,7 +9,7 @@ configuration folder.
 - All 27 tasks are merged. The fork integration below is `00d4bf2`, package 2 is complete at `e914169`,
   and package 3 at `54db98f`.
 - At `54db98f`: 1201/1201 tests in 74 files, type checking, lint, production build, artifact
-  verification and conformance (20/20) passed. Nothing after `10e4805` is deployed.
+  verification and conformance (20/20) passed.
 - Automatic shifts now always ask in two steps, also in FS-only views that used to shift silently.
   Every link edit goes through `changeLink`; task arrays never write relations.
 - Dependencies are at the latest stable release the engineering standard allows. FullCalendar 7.2 needs
@@ -21,8 +21,9 @@ configuration folder.
   Two moderate `minimatch` advisories remain in lint tooling; no shipped package has one.
 - The chart fork is pinned to its newest commit, which builds on unreleased upstream work after 1.7.0.
 - Not performed: the native checks in [the checklist](../../tasks/gantt/native-acceptance.md).
-- Waiting for the maintainer: wording in `AGENTS.md` that allows the shift confirmation dialog, and
-  approval to deploy the final build to the desktop vault.
+- The maintainer approved the `AGENTS.md` exception for the shift confirmation dialog, and deploying
+  the final build to the desktop vault for native checks. The replaced build is backed up in that
+  vault's configuration folder.
 - The maintainer approved moving the fork's actual caption beside the bar. P2-T6 merged as `3bb56d4`.
 - Native Obsidian checks still open: both themes with a red and a green category, narrow pane,
   popout, keyboard only, all scales, scrolling, phase drag with a finish-only milestone, milestone
