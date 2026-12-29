@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
-import type {
-	GanttDependencyChange,
-	GanttTaskDraft,
-	GanttTaskMoveChange,
-	Task,
-} from "@jaeungkim/gantt-chart";
+import type { GanttTaskDraft, GanttTaskMoveChange, Task } from "@jaeungkim/gantt-chart";
 import { readGanttDate, writeGanttDate } from "../../core/gantt/dates";
 import { type DependencyStorage, toGanttWikiLink } from "../../core/gantt/dependencies";
 import { diffGanttTasks } from "../../core/gantt/diff";
@@ -198,7 +193,6 @@ export class GanttWriteBack {
 		writable: new Set<string>(),
 		fixedStart: new Set<string>(),
 	};
-	private pendingDependencyChange = false;
 	private readonly pendingExactDateTypes = new Map<
 		string,
 		Partial<Record<"start" | "end", "date" | "datetime">>
@@ -275,19 +269,6 @@ export class GanttWriteBack {
 		this.disposed = true;
 		this.openConfirmationCancel?.();
 		this.openConfirmationCancel = null;
-	}
-
-	onDependencyCreate(change: GanttDependencyChange): boolean {
-		if (change.type === "FS" && this.properties.dependsOn && this.options.mutations.dependency) {
-			this.pendingDependencyChange = true;
-			return true;
-		}
-		this.notify("Gantt currently supports finish-to-start dependencies only.");
-		return false;
-	}
-
-	onDependencyDelete(change: GanttDependencyChange): boolean {
-		return this.onDependencyCreate(change);
 	}
 
 	/** Writes one typed relation in the same order as chart gestures and other note writes. */
@@ -536,8 +517,6 @@ export class GanttWriteBack {
 	onTasksChange(nextTasks: Task[]): Promise<void> {
 		const epoch = this.epoch;
 		this.pendingGestures.set(epoch, (this.pendingGestures.get(epoch) ?? 0) + 1);
-		const allowDependencyChange = this.pendingDependencyChange;
-		this.pendingDependencyChange = false;
 		const exactDateTypes = new Map(this.pendingExactDateTypes);
 		this.pendingExactDateTypes.clear();
 		const baselineById = this.baselineById();
@@ -579,9 +558,7 @@ export class GanttWriteBack {
 		this.options.gate?.begin();
 		const job = this.queue
 			.then(() =>
-				epoch === this.epoch
-					? this.apply(normalizedTasks, nextTasks, exactDateTypes, allowDependencyChange)
-					: undefined,
+				epoch === this.epoch ? this.apply(normalizedTasks, nextTasks, exactDateTypes) : undefined,
 			)
 			.finally(() => this.options.gate?.end());
 		const tracked = job.finally(() => {
@@ -601,13 +578,11 @@ export class GanttWriteBack {
 			string,
 			Partial<Record<"start" | "end", "date" | "datetime">>
 		> = new Map(),
-		allowDependencyChange = false,
 	): Promise<void> {
 		const previous = this.baseline;
 		const previousById = this.baselineById();
-		// Compared when the job runs, so a drag queued behind a link change keeps that change.
+		// Relation writes have their own ordered path; task-array gestures never write relations.
 		if (
-			!allowDependencyChange &&
 			nextTasks.some((task) => {
 				const baseline = previousById.get(task.id);
 				return baseline !== undefined && task.dependencies !== baseline.dependencies;

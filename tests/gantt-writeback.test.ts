@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
-import type { GanttDependencyChange, GanttTaskMoveChange, Task } from "@jaeungkim/gantt-chart";
+import type { GanttTaskMoveChange, Task } from "@jaeungkim/gantt-chart";
 import { describe, expect, it, vi } from "vitest";
 import type { TypedLink } from "../src/core/gantt/linkEdit";
 import { GanttWriteBack } from "../src/views/gantt/writeBack";
@@ -965,21 +965,12 @@ describe("Gantt write-back (GBETA-010)", () => {
 		);
 	});
 
-	it("accepts only FS dependency drawing and persists the successor link once", async () => {
+	it("writes the selected FS relation once through changeLink", async () => {
 		const h = harness();
-		const fs: GanttDependencyChange = {
-			predecessorId: "Tasks/A.md",
-			successorId: "Tasks/B.md",
-			type: "FS",
-		};
-		const ss: GanttDependencyChange = { ...fs, type: "SS" };
-
-		expect(h.writer.onDependencyCreate(fs)).toBe(true);
-		expect(h.writer.onDependencyCreate(ss)).toBe(false);
-		await h.writer.onTasksChange([
-			h.before[0]!,
-			{ ...h.before[1]!, dependencies: [{ targetId: "Tasks/A.md", type: "FS" }] },
-		]);
+		await h.writer.changeLink(
+			{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "FS" },
+			"add",
+		);
 
 		expect(h.dependency.setDependencies).toHaveBeenCalledOnce();
 		expect(h.dependency.setDependencies).toHaveBeenCalledWith("Tasks/B.md", "note.depends_on", [
@@ -996,15 +987,10 @@ describe("Gantt write-back (GBETA-010)", () => {
 		h.writer.replaceBaseline(before, { currentDependsOn: new Map() });
 		h.writer.replaceProperties({ ...h.writer["properties"], formatLink });
 
-		h.writer.onDependencyCreate({
-			predecessorId: "Tasks/A.md",
-			successorId: "Tasks/B.md",
-			type: "FS",
-		});
-		await h.writer.onTasksChange([
-			before[0]!,
-			{ ...before[1]!, dependencies: [{ targetId: "Tasks/A.md", type: "FS" }] },
-		]);
+		await h.writer.changeLink(
+			{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "FS" },
+			"add",
+		);
 
 		expect(h.dependency.setDependencies).toHaveBeenCalledWith("Tasks/B.md", "note.depends_on", [
 			"[[A]]",
@@ -1025,20 +1011,8 @@ describe("Gantt write-back (GBETA-010)", () => {
 			successorId: "Tasks/C.md",
 			type: "FS" as const,
 		});
-		const withLinks = (targets: string[]) =>
-			before.map((item) =>
-				item.id === "Tasks/C.md"
-					? {
-							...item,
-							dependencies: targets.map((targetId) => ({ targetId, type: "FS" as const })),
-						}
-					: item,
-			);
-
-		expect(h.writer.onDependencyCreate(fs("Tasks/A.md"))).toBe(true);
-		await h.writer.onTasksChange(withLinks(["Tasks/A.md"]));
-		expect(h.writer.onDependencyCreate(fs("Tasks/B.md"))).toBe(true);
-		await h.writer.onTasksChange(withLinks(["Tasks/A.md", "Tasks/B.md"]));
+		await h.writer.changeLink(fs("Tasks/A.md"), "add");
+		await h.writer.changeLink(fs("Tasks/B.md"), "add");
 
 		expect(h.dependency.setDependencies).toHaveBeenNthCalledWith(
 			1,
@@ -1054,23 +1028,47 @@ describe("Gantt write-back (GBETA-010)", () => {
 		);
 	});
 
-	it("preserves dependencies when a date gesture omits them from the library task array", async () => {
-		const h = harness();
+	it("keeps baseline relations when a date gesture adds, removes, or changes dependencies", async () => {
 		const before = [
 			task("Tasks/A.md"),
-			task("Tasks/B.md", { sequence: "2", dependencies: [{ targetId: "Tasks/A.md", type: "FS" }] }),
+			task("Tasks/C.md", { sequence: "2" }),
+			task("Tasks/B.md", {
+				sequence: "3",
+				dependencies: [
+					{ targetId: "Tasks/A.md", type: "FS" },
+					{ targetId: "Tasks/C.md", type: "SS" },
+				],
+			}),
 		];
+		const h = harness();
 		h.writer.replaceBaseline(before, {
-			currentDependsOn: new Map([["Tasks/B.md", "[[Tasks/A]]"]]),
+			currentDependsOn: new Map([["Tasks/B.md", ["[[Tasks/A]]"]]]),
 		});
 
 		await h.writer.onTasksChange([
-			{ ...before[0]!, startDate: "2026-10-02", endDate: "2026-10-04" },
-			{ ...before[1]!, dependencies: undefined },
+			before[0]!,
+			before[1]!,
+			{
+				...before[2]!,
+				startDate: "2026-10-02",
+				endDate: "2026-10-04",
+				dependencies: [
+					{ targetId: "Tasks/C.md", type: "FS" },
+					{ targetId: "Tasks/A.md", type: "FF" },
+				],
+			},
 		]);
 
+		expect(h.date.updateRange).toHaveBeenCalledWith(
+			"Tasks/B.md",
+			"note.start",
+			"2026-10-02",
+			"note.end",
+			"2026-10-03",
+		);
+		expect(h.date.updateRange).toHaveBeenCalledOnce();
 		expect(h.dependency.setDependencies).not.toHaveBeenCalled();
-		expect(h.writer.tasks[1]?.dependencies).toEqual([{ targetId: "Tasks/A.md", type: "FS" }]);
+		expect(h.writer.tasks[2]?.dependencies).toEqual(before[2]?.dependencies);
 	});
 
 	it("routes dependency deletion, reparenting, and sibling ordering without unrelated writes", async () => {
@@ -1090,6 +1088,10 @@ describe("Gantt write-back (GBETA-010)", () => {
 			]),
 			currentDependsOn: new Map([["Tasks/A.md", "[[Tasks/B]]"]]),
 		});
+		h.writer.replaceProperties({
+			...h.writer["properties"],
+			resolveLink: (target) => (target.endsWith(".md") ? target : `${target}.md`),
+		});
 		const move: GanttTaskMoveChange = {
 			taskId: "Tasks/A.md",
 			fromParentId: "Phase/One.md",
@@ -1100,16 +1102,13 @@ describe("Gantt write-back (GBETA-010)", () => {
 			beforeId: null,
 		};
 		expect(h.writer.onTaskMove(move)).toBe(true);
-		expect(
-			h.writer.onDependencyDelete({
-				predecessorId: "Tasks/B.md",
-				successorId: "Tasks/A.md",
-				type: "FS",
-			}),
-		).toBe(true);
+		await h.writer.changeLink(
+			{ predecessorId: "Tasks/B.md", successorId: "Tasks/A.md", type: "FS" },
+			"remove",
+		);
 		await h.writer.onTasksChange([
 			before[1]!,
-			{ ...before[0]!, dependencies: [], parentId: "Phase/Two.md", sequence: "2.2" },
+			{ ...h.writer.tasks[0]!, parentId: "Phase/Two.md", sequence: "2.2" },
 		]);
 
 		expect(h.dependency.setDependencies).toHaveBeenCalledWith("Tasks/A.md", "note.depends_on", "");
@@ -1637,11 +1636,10 @@ describe("Gantt guarded shifts (P3-T6)", () => {
 		const { before, moved } = shiftTasks();
 		const unlinked = [before[0]!, { ...before[1]!, dependencies: [] }];
 		h.writer.replaceBaseline(unlinked, { stored: new Map(stored) });
-		h.writer.onDependencyCreate({
-			fromId: "Tasks/A.md",
-			toId: "Tasks/B.md",
-			type: "FS",
-		} as unknown as Parameters<typeof h.writer.onDependencyCreate>[0]);
+		await h.writer.changeLink(
+			{ predecessorId: "Tasks/A.md", successorId: "Tasks/B.md", type: "FS" },
+			"add",
+		);
 		await h.writer.onTasksChange(before);
 		expect(h.dependency.setDependencies).toHaveBeenCalledOnce();
 		stored.set("Tasks/B.md", { ...stored.get("Tasks/B.md")!, links: "FS:Tasks/A.md" });

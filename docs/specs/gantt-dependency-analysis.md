@@ -11,8 +11,9 @@ Tell the user which planned dates contradict a dependency, which work cannot sli
 room remains before a linked deadline. This package writes nothing to notes or `.base` files, except
 the view option the user toggles.
 
-Non-goals: editing typed links, shifting dates, lag or lead, working-day floats, and a computed
-schedule that replaces the user's dates. Links stay read-only in views that map SS, FF or SF.
+Non-goals: changing the conflict or critical-path calculations, lag or lead, working-day floats,
+and a computed schedule that replaces the user's dates. Relation editing and guarded shifts are
+specified in [Gantt controlled changes](gantt-controlled-changes.md).
 
 ## 2. Decisions
 

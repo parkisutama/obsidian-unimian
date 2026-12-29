@@ -38,8 +38,8 @@ matured. The removal workstream in §11 deleted it; the old id is retained here 
 | D2 | Write access | Approved: Gantt may write, **only** through `src/platform/mutations` capabilities, never by calling `processFrontMatter`/`vault.modify` from `src/views/gantt/`. Recorded as a precedent with plugin-compatibility consequences in [view-write-access.md](../architecture/view-write-access.md). |
 | D3 | View ID | **Amended 2026-09-21; identity superseded 2026-09-29.** The runtime id is `unimian-gantt`. Before the Unimian rebrand, `wise-view-gantt` was permanent and stored option keys used the plain `gantt*` prefix. The 2026-09-29 identity rename changes only the registered id; stored option keys, their one-time imports, and view behavior remain as specified. A `.base` file using `wise-view-gantt` must have its type updated manually. |
 | D4 | Phases | A phase is a **parent note** referenced by the configured Parent property, **and** each Bases `Group by` group becomes a synthetic, read-only phase row. |
-| D5 | Dependency UX | Bases-configured dependency properties are read as typed FS, SS, FF and SF links. The chart draws and removes FS links only; mapped SS, FF and SF links are read-only. |
-| D6 | Schedule response | A three-state **When predecessor moves** policy: do not shift; shift only to resolve overlap; or shift by the same delta and maintain the gap. Every automatic move preserves successor duration and is cycle-safe. |
+| D5 | Dependency UX | Bases-configured dependency properties are read as typed FS, SS, FF and SF links. All four types can be drawn and removed through the controlled relation editor in [package 3](gantt-controlled-changes.md#4-relation-editing). |
+| D6 | Schedule response | A three-state **When predecessor moves** policy: do not shift; shift only to resolve overlap; or shift by the same delta and maintain the gap. It is off by default. An affected move uses the two-step confirmation in [package 3](gantt-controlled-changes.md#6-two-step-confirmation). |
 | D7 | Date storage | Local, floating values: `Date` properties as `YYYY-MM-DD` (end date **inclusive**), `Date & time` properties as `YYYY-MM-DDTHH:mm` with no offset. ISO strings with `Z`/offset are converted for display to the runtime local timezone but never produced. When configured values carry a zone, the detail UI identifies the runtime context (for example `Local time · Asia/Jakarta`); it does not imply that the stored offset was preserved. A future zoned-write mode requires a separate plugin-compatibility decision. |
 | D8 | Obsidian integration | Click opens the note (modifier = new tab, per existing navigation helpers) and Ctrl/Cmd-hover shows Page Preview. |
 | D9 | Detail panel | Custom Obsidian renderer (`renderDetail`), not the library's built-in body. |
@@ -112,9 +112,9 @@ forecast and milestone markers as overlays.
 | Move / resize / detail date edit | `onTasksChange` | Start/End (formatted per D7, inclusive end restored for `Date`) |
 | Progress detail edit | `onTasksChange` | Progress (integer) |
 | Summary (phase) bar drag | `onTasksChange` | Start/End of every moved descendant; phase dates only if "Write phase dates" is on |
-| Draw a dependency | `onDependencyCreate` → `onTasksChange` | A finish-to-start line from predecessor end to successor start appends `[[predecessor]]` to Depends on in the successor note. Other endpoint combinations are rejected in v1. |
+| Draw a dependency | Relation editor → `GanttWriteBack.changeLink` | Saves exactly the selected mapped relation property on the successor note. FS, SS, FF and SF are supported. The line appears after the note write succeeds. |
 | Enter or drag a reversed range | Before any mutation | Reject the change, restore the last valid chart state, and show a notice. Date & time permits an equal start/end as a zero-duration milestone; Date requires its inclusive End to be on or after Start. |
-| Delete a dependency | `onDependencyDelete` → `onTasksChange` | Removes `[[predecessor]]` from Depends on in the successor note. |
+| Delete a dependency | Relation editor → `GanttWriteBack.changeLink` | Removes exactly the selected relation type from the successor note. An arrow with one relation is removed directly; when several types share the pair, a menu asks which one. |
 | Drag row to another phase | `onTaskMove` → `onTasksChange` | Parent (link to the new parent note, or cleared at root). Dropping into a synthetic group phase is rejected with a Notice in v1. |
 | Drag row within a phase | `onTaskMove` → `onTasksChange` | Order on the moved sibling set. Rejected with a Notice when no Order property is configured. |
 | Draw a range / Add task | `onTaskCreate` | New note from the template (`NoteTemplateService.prepareNote`, then the `fileCreate` grant) with Start/End prefilled. Parent is not prefilled: the library's draft carries only the dates, not the row it was drawn on. |
@@ -137,6 +137,9 @@ boundary, the chart is repainted from that valid baseline without writing frontm
 
 Rules:
 
+- A chart relation edit never changes dates. The chart's line changes only after the corresponding
+  note property is written. Relation editing, including property eligibility and ambiguous arrow
+  removal, is specified in [package 3](gantt-controlled-changes.md#4-relation-editing).
 - **Link format.** Written links use the same wiki-link form the Frappe view already writes
   (`toWikiLink`). Existing list/comma shapes are
   preserved (append/remove within the shape the property already has).
@@ -161,16 +164,18 @@ Rules:
 - **Order values.** Reordering renumbers the affected siblings with gaps (10, 20, 30, …) and only
   writes notes whose value changed.
 - **Detail edits.** The custom detail panel calls the chart's `update` function, so Start, End,
-  Duration, Progress, and dependency removal reach the same task-array diff and capability batch
-  as gestures. Exact date fields and Duration bypass gesture-scale snapping but retain range
+  Duration and Progress reach the same task-array diff and capability batch as gestures. Relation
+  edits use the ordered relation write path instead. Exact date fields and Duration bypass gesture-scale snapping but retain range
   validation and dependency scheduling. When a task has a Date & time Start but a Date-only End,
   editing End or Duration promotes End to Date & time before writing. This preserves the visible
   sub-day boundary instead of silently truncating it to midnight in frontmatter.
 
 ### 3.5 Dependency schedule policy (D6)
 
-Depends on is a descriptive graph in every mode. The **When predecessor moves** option determines
-whether Unimian is also authorized to write downstream dates:
+Depends on is a descriptive graph in every mode. The **When predecessor moves** option defaults
+to **Do not shift automatically**. When enabled, it applies to FS, SS, FF and SF links, subject to
+the activation conditions and confirmation in
+[package 3](gantt-controlled-changes.md#5-automatic-shifts):
 
 1. **Do not shift automatically** (default): keep every successor date unchanged; the line makes
    the consequence visible without silently changing data.
@@ -181,13 +186,16 @@ whether Unimian is also authorized to write downstream dates:
    existing gap is retained, matching Notion's "Shift & maintain time between items" behavior.
 
 Every automatic shift preserves B's duration, cascades recursively, and visits each task once per
-gesture (cycle-safe). Completed/progress state does not change the date rule in v1. If B is reached
-by several predecessors, the latest required start wins. The policy is calculated in
-`src/core/gantt/` so it can be unit-tested without Obsidian.
+gesture (cycle-safe). Finished work, deadlines and other blocked tasks stay put; see
+[package 3 §5.3](gantt-controlled-changes.md#53-what-is-never-shifted). If B is reached by
+several predecessors, the latest required start wins. The policy is calculated in `src/core/gantt/`
+so it can be unit-tested without Obsidian. A shift that affects successors always asks in two
+steps; **Move only** writes only the directly edited tasks.
 
 FS, SS, FF and SF links are read from the configured relation properties. Conflict checks and
 critical-path analysis are derived from the dependency graph and dates; they do not add frontmatter.
-The chart's link-drawing and removal controls remain FS-only.
+The relation editor's controls and safeguards are specified in
+[package 3](gantt-controlled-changes.md#4-relation-editing).
 
 ### 3.5.1 Derived blocking (no extra property)
 
@@ -201,9 +209,8 @@ sync (see the derived-output rule in §3.5).
 | Blocked | An FS predecessor is unfinished. A predecessor is finished at 100% progress or when an actual finish is recorded. A deadline milestone is never finished and never makes a successor wait. Waiting is shown only when Progress is mapped or schedule tracking maps Actual end. | Faded bar and a grey edge on the list row; "Waiting on N unfinished predecessors" in the detail panel |
 | Date conflict | The planned dates violate an FS, SS, FF or SF link. The endpoint rules are in [dependency analysis §3](gantt-dependency-analysis.md#3-conflict-rules). | Red outline on the bar and a red edge on the list row; the detail list reports each link's type and shortfall |
 
-The detail panel's Depends on list shows note names and opens the note on click.
-SS, FF and SF links can be checked, but drawing and removing those types from the chart
-is unavailable. The chart can draw and remove FS links only.
+The detail panel's Depends on list shows note names and opens the note on click. Its remove control
+removes exactly the displayed relation type, including when the predecessor is hidden.
 
 ### 3.6 Bases view options
 
@@ -211,8 +218,7 @@ Keys are Gantt's own; none are shared with the Frappe view's config so the two v
 fight over a `.base` file.
 
 - **Properties:** Start date, End date, Label, Parent (phase), Order, Progress, Color by,
-  Depends on (FS), Start to start (read only), Finish to finish (read only), Start to finish
-  (read only).
+  Depends on (FS), Start to start (SS), Finish to finish (FF), Start to finish (SF).
 - **Schedule tracking:** Enable schedule tracking, Baseline start, Baseline end, Actual start,
   Actual end, Forecast end, Milestone property, Milestone deadline value, Milestone event value,
   Tracking language, Compare against, Status date, Show baseline, Show actual work, Show forecast,
@@ -243,8 +249,8 @@ fight over a `.base` file.
   Obsidian CSS variables in `src/styles/views/gantt.css`. The library stylesheet is merged
   through the existing CSS merge plugin without rewriting (it has no `:root` selectors).
 - **Detail panel (D9):** note title (opens the note), start/end, progress, dependency links and
-  the Base's visible properties (`config.getOrder()`) rendered read-only. FS links are removable;
-  mapped SS, FF and SF links are displayed but cannot be removed in the chart. When **Show
+  the Base's visible properties (`config.getOrder()`) rendered read-only. Every eligible mapped
+  relation type is removable. When **Show
   critical path** is on, Dependencies can show Float to a network finish, Reserve to a linked
   deadline, or a qualification instead of figures. See
   [dependency analysis §5](gantt-dependency-analysis.md#5-critical-path). Date/progress fields
@@ -285,8 +291,6 @@ user opts in). A development-build base saved with `type: wise-view-gantt-beta` 
 - Moving rows into a synthetic Bases group phase (would require writing the group-by property,
   which may be a formula).
 - Automatic status changes.
-- Not available yet, but planned in [controlled changes](gantt-controlled-changes.md): drawing and
-  removing SS, FF and SF links, and confirmation before automatic shifts.
 - PDF/image export, resource/workload views, multi-select editing (not in the library).
 - Localising the library's own built-in strings (English only upstream).
 - Redesigning note creation — `docs/specs/note-template.md` owns that; Gantt calls the
@@ -302,7 +306,7 @@ user opts in). A development-build base saved with `type: wise-view-gantt-beta` 
 | Global `document` listeners and `document.body` cursor | Drags inside an Obsidian popout window may not work; not yet verified natively (GBETA-017). Gantt's own listeners are popout-safe (`ViewRuntime`); only the library's are not. Documented limitation for Beta; the upstream issue/PR to use the element's `ownerDocument` is drafted in `tasks/gantt/upstream-issues.md` and not yet opened. Never monkey-patched (existing guard). |
 | Whole-array `onTasksChange` | Diffing (§3.4). |
 | No context-menu/hover callbacks | Delegated listeners on `data-task-id`. |
-| Library reports a typed dependency | The v1 adapter accepts only end-to-start/FS and persists one Depends on link (§3.4). |
+| Relation property is unavailable | A type cannot be edited when it is unmapped, not backed by a note property, or shares its property with another type; see [package 3](gantt-controlled-changes.md#4-relation-editing). |
 | Row and bar sizing | Pass row height to the chart and let it scale bar height. |
 | Keyboard and ARIA support removed upstream | Use native disclosures for schedule comparisons. Chart keyboard editing and grid semantics require separate native review. |
 | Progress fill is the bar color mixed 62% with black | Near-black bar colors get a fill indistinguishable from the bar (contrast 1.00). Gantt mixes toward the bar's own text color instead (white on dark bars, black on light ones) at 50%: minimum contrast 2.62 over 20 sample colors from black to white, against 1.00 before. Pure CSS, applies to bars with an explicit `color`. |
@@ -337,9 +341,9 @@ change is either kept backward compatible or the impact is recorded as a follow-
 2. Pure logic (`src/core/gantt/`) is unit-tested first: mapping, sequence, phases, date
   conversion round-trips (date and datetime, inclusive end), dependency parsing/writing,
   diffing, and both authorized cascade policies.
-3. The view is tested in happy-dom with the real library mounted through Preact: a simulated
-   `onTasksChange`/`onDependencyCreate`/`onTaskMove`/`onTaskCreate` produces the expected
-   mutation-capability calls (no real vault writes).
+3. The view is tested in happy-dom with the real library mounted through Preact: simulated
+   task-array, relation-editor, move and create actions produce the expected mutation-capability
+   calls (no real vault writes).
 4. `pnpm run check` after every task; `pnpm run build && pnpm run verify:artifacts` after any
    dependency or CSS change.
 5. Native acceptance on desktop and mobile before the stability gate.

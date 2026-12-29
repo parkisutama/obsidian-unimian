@@ -55,8 +55,8 @@ whole project is then governed by GPL v3. The original MIT copyright notice is p
   because Obsidian now ships a core Kanban view.
 - **Gantt view** — Phase-aware schedule built on
   [@jaeungkim/gantt-chart](https://github.com/jaeungkim/gantt-chart). Parent notes and native Bases
-  grouping become phases, finish-to-start dependencies are drawn and edited on the chart, and
-  moving, resizing, progress, links, order, and note creation are written back to your properties.
+  grouping become phases. Map up to four dependency types and edit their links on the chart.
+  Moving, resizing, progress, links, order, and note creation write back to your mapped properties.
   Waiting work and date conflicts are derived from finish-to-start, start-to-start,
   finish-to-finish and start-to-finish links. The view can also show critical-path float to a network finish and reserve to a linked deadline,
   with warnings when it cannot calculate those values. See the
@@ -144,6 +144,11 @@ several days. A Date end includes the last day of work.
 | Color by | `category`, `status` or another field | Text or List | Choose the property whose value colors you use |
 | Milestone | `kind` | Text | Map **Milestone property** and set exact **Milestone deadline value** and optional **Milestone event value**. A finish-only milestone appears on its finish date; edit that finish in the inspector. |
 | Grouping and sequence | `parent`, `order` | Link and Number | Use existing phase relationships and ordering |
+
+For start-to-start, finish-to-finish or start-to-finish links, map the corresponding optional
+property as well. If several types are mapped, Gantt asks which type to save when a drawn line
+could mean more than one. **When predecessor moves** is off by default; enabling it previews
+downstream date changes and asks for confirmation before writing them.
 
 For example, a revised plan can finish after the approved date. This note records work in
 progress and keeps the estimated finish separate from the actual finish.
@@ -237,7 +242,7 @@ that refer to `wise-view-gantt` need that type changed manually if they are stil
   color by, view mode, task list, note template and folder, and the "move dependent tasks" policy. A notice
   says how many were imported.
 - **The chart is read-only until you turn off "Read only"** in the view options. The old view wrote on
-  drag; Gantt asks first. Dependencies stay in the same property.
+  drag; Gantt starts read-only and requires you to opt into edits. Dependencies stay in the same property.
 - **Not carried over:** expected progress, bar height, the Hour / Quarter day / Half day scales (imported as
   Day), the right-click menu, the WBS sidebar (replaced by the task list and phases), the Gantt
   command-palette commands, and the "Gantt defaults" settings.
@@ -248,8 +253,8 @@ that refer to `wise-view-gantt` need that type changed manually if they are stil
 
 - Unimian requires the Obsidian Bases API, so older Obsidian versions are not supported.
 - Gantt is read-only until you turn off **Read only** in its view options. Once editing is on, it
-  writes dates, progress, Depends on, Parent, and Order only to the properties you mapped, and only
-  when you drag, draw, or edit in the view.
+  writes only mapped properties after an edit. Automatic shifts remain off unless enabled in
+  **When predecessor moves** and confirmed.
 - Gantt has not been verified on mobile or in a popout window, and keyboard editing is untested.
   Drags may not work in a popout window (a limitation of the chart library).
 - Calendar date changes write only to the mapped frontmatter properties when you directly create,

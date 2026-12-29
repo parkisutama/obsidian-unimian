@@ -31,7 +31,7 @@ Use six distinct properties so moving the plan cannot overwrite the evidence use
 | Actual end | `actual_end` | Observed finish |
 | Forecast end | `forecast_end` | Optional estimate while work is open |
 | Progress | `progress` | Optional Number for the existing progress display |
-| Depends on | `depends_on` | Optional List of predecessor links under the existing FS contract |
+| Depends on | `depends_on` | Optional List of FS predecessor links. Map optional SS, FF and SF properties to edit those types. |
 
 Example for `Development.md` after a schedule revision and completion.
 
@@ -172,9 +172,9 @@ Health states and caption placement follow the [schedule health specification](g
 
 ## Related experiment
 
-See [the interaction checklist](../../tasks/gantt/plan-vs-actual.md). Typed relationship properties
-are display-only when SS, FF or SF is configured. Mixed views suppress link edits and automatic
-shifts. Editing a relationship type and typed cascade remain planned work.
+See [the interaction checklist](../../tasks/gantt/plan-vs-actual.md). Relation edits and their
+write safeguards are specified in [Gantt controlled changes](gantt-controlled-changes.md).
+Schedule tracking does not change the relation-editing contract.
 
 ## Acceptance checks
 

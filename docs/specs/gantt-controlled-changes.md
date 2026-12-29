@@ -32,7 +32,7 @@ task carry its successors only after the user has seen and confirmed every affec
 
 | Topic | Maintainer decision, 2026-12-26 |
 | --- | --- |
-| Relation type | Open a menu after drawing when a view maps more than one type. Preselect the type implied by the endpoints and disable unmapped types. |
+| Relation type | Save without a menu when one type is mapped. When several are mapped, open a menu after drawing, preselect the type implied by the endpoints, and disable types that cannot be written safely. |
 | FS-only views | Save a drawn FS link directly. |
 | Shifts | Two confirmation layers for every type, including today's FS shifts. |
 | Drawing a link | Never shifts dates. |
@@ -62,7 +62,7 @@ would delete every relation between the pair, because it matches only the predec
 - Several mapped types: open a small popover at the drop position. Show both note names and all four
   types with their meaning and mapped property. Preselect the implied type if it is writable. If it
   is not, select nothing and disable Save.
-- Disable a type that is unmapped, a formula, or shares its property with another type, and say why.
+- Disable a type that is unmapped, not mapped to a note property, or shares its property with another type, and say why.
 - Save writes one link to the successor's chosen property. Escape, Cancel or an outside click writes
   nothing. The line appears only after the write succeeds.
 - The popover does not hold back Bases updates. Before writing, check again that both notes are in the
@@ -75,6 +75,9 @@ would delete every relation between the pair, because it matches only the predec
 - From an arrow, remove it directly when the pair has one relation. When it has several, the chart
   cannot say which arrow was selected, so open the same popover with only the existing types and
   nothing preselected.
+- A relation line, including FS, changes only after the successor note write succeeds. Relation
+  writes never move dates. The chart refuses a second drawn relation between an already linked
+  pair; add that type through the successor note properties.
 - Edit the text stored in the note, not the value Bases normalizes. Preserve unresolved links, the
   aliases of other links and list or text storage. If no stored link matches, or an entry cannot be
   read as a link, write nothing and say so.
@@ -84,6 +87,8 @@ would delete every relation between the pair, because it matches only the predec
 ### 5.1 When
 
 Evaluate after a plan move, resize or inspector date edit when **When predecessor moves** is active.
+The policy is inactive when the view is read-only, **Move bars** is off, or a needed Start or End
+mapping is not a note property.
 Loading, filtering, drawing or removing links, reordering, changing a phase or progress, and editing
 actual or forecast dates never shift. When a moved child changes the range of its phase, the phase's
 successors shift as they do today. A stored phase range that was already out of date is not a change.
@@ -169,8 +174,10 @@ Step 1 · Review impact                    Step 2 · Confirm
 - Closing the view closes the dialog or popover as Cancel. Once a shift is confirmed, closing the view does
   not interrupt the remaining writes. A dialog error counts as Cancel and shows a notice.
 - Write one note at a time: direct edits first, then successors in dependency order. Stop at the
-  first failure and do not roll back, because a rollback can fail too. Name the notes that changed and
-  those that did not, show the written state, then reload from Bases.
+  first failure and do not roll back, because a rollback can fail too. Tell the user which notes
+  changed and which did not, show the written state, then reload from Bases.
+- If a note's stored plan dates or links changed outside the chart, write nothing and cancel the
+  operation.
 
 ## 8. Compatibility
 
@@ -192,13 +199,14 @@ Step 1 · Review impact                    Step 2 · Confirm
 5. A move without a downstream effect shows no dialog.
 6. Native checks: keyboard only, popout window, narrow pane, both themes and touch.
 
-## 10. Open decisions for the maintainer
+## 10. Decided behavior
 
 1. Finished work is not shifted.
 2. Deadline milestones are never shifted. The preview shows the overrun instead.
 3. A move whose only effect is to breach a deadline or another blocked task saves without a prompt and
    shows the conflict afterward.
 4. A partly failed shift is reported and not rolled back.
-5. Under maintain time, extending a predecessor's finish now moves its FS and FF successors.
-6. Views that map SS, FF or SF start honoring their stored shift policy, behind the confirmation.
+5. Under maintain time, changing either endpoint shifts successors according to their relation type,
+   including FS and FF finish changes.
+6. Views that map SS, FF or SF honor their stored shift policy, behind the confirmation.
 7. Links stored on a phase note without a planned start stay read-only and have no arrow on the chart.

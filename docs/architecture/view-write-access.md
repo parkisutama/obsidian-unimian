@@ -28,8 +28,12 @@ Gantt may write, under these conditions:
    receives exactly those capabilities from `ViewRegistry.mutationsFor`, never the full gateway;
    trash and move are not grantable. Only ids in `APPROVED_MUTATION_GRANT_VIEW_IDS` may declare a
    grant, and `src/views/gantt/` may not import `LegacyMutationGateway` (GBETA-003).
-3. Gantt never trashes or moves notes, and never edits note bodies. It writes frontmatter
-   properties and creates new notes from a template.
+3. Gantt never trashes or moves notes, and never edits note bodies. It writes mapped frontmatter
+   properties and creates new notes from a template. Its relation and schedule-shift write rules
+   are owned by [the controlled changes specification](../specs/gantt-controlled-changes.md).
+   A confirmed shift writes one note at a time, direct edits first and then successors in
+   dependency order. The first failure stops later writes; already written notes are not rolled
+   back, and the user is told which notes changed.
 
 ## Consequences for plugin compatibility
 
@@ -51,6 +55,8 @@ weigh the following before granting the same capability to another view:
 - **New properties.** Gantt introduces optional per-type dependency properties (SS/FF/SF)
   and an Order property. Their names are user-chosen in Bases options, never hard-coded, so
   users can align them with other plugins' conventions.
+- **Relation edits.** A relation change writes only the selected type's mapped property on the
+  successor note. It does not change plan dates. A task-array gesture cannot write relations.
 - **Write frequency.** A single gesture (summary drag, dependency cascade) can modify many
   notes. Other plugins reacting to `metadataCache` changes (indexers, sync, git plugins) will
   see bursts; batching and changed-fields-only writes are required, not optional.

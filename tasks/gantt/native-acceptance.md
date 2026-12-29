@@ -1,5 +1,8 @@
 # Gantt native acceptance
 
+The [packages 1 to 3 checklist](#packages-1-to-3-checklist) at the end has not been performed yet.
+The dated records before it are historical.
+
 Catatan ini memisahkan bukti runtime Obsidian dari hasil tes otomatis.
 
 ## Read path — desktop
@@ -177,3 +180,303 @@ test regresi.
   scan kuadratik di GBETA-016).
 
 Ditutup sementara oleh maintainer 2026-09-23: cukup untuk saat ini, lanjut nanti kalau ada temuan baru.
+
+## Packages 1 to 3 checklist
+
+Use a disposable test vault and invented notes only. Record the tested plugin code SHA and results beside each check when a person performs it.
+
+### Test vault setup
+
+Create a Base containing the notes named below. Use `date_start`, `date_end`, `depends_on`,
+`depends_on_ss`, `depends_on_ff`, `depends_on_sf`, `category`, and `progress` as ordinary note
+properties. Map the date and relation properties in Gantt. Use distinct properties for each
+relation type. Turn off **Read only** and enable **Draw dependencies** and **Delete dependencies**.
+Keep all test data in the disposable vault.
+
+### Relation edits
+
+#### Add each relation type
+
+- [ ] **FS relation.** Setup: `Predecessor FS` and `Successor FS` have valid planned dates;
+  `Successor FS` has no `depends_on` value. Action: draw from the predecessor finish to the
+  successor start. Expected: the line appears after the note write and only `depends_on` changes.
+
+  Before:
+
+  ```yaml
+  date_start: 2026-03-05
+  date_end: 2026-03-06
+  ```
+
+  After:
+
+  ```yaml
+  date_start: 2026-03-05
+  date_end: 2026-03-06
+  depends_on:
+    - "[[Predecessor FS]]"
+  ```
+
+- [ ] **SS relation.** Setup: `Predecessor SS` and `Successor SS` have valid planned dates;
+  `Successor SS` has no `depends_on_ss` value. Action: draw from start to start. Expected: only
+  `depends_on_ss` is added after the note write.
+
+  Before:
+
+  ```yaml
+  date_start: 2026-03-05
+  date_end: 2026-03-06
+  ```
+
+  After:
+
+  ```yaml
+  date_start: 2026-03-05
+  date_end: 2026-03-06
+  depends_on_ss:
+    - "[[Predecessor SS]]"
+  ```
+
+- [ ] **FF relation.** Setup: `Predecessor FF` and `Successor FF` have valid planned dates;
+  `Successor FF` has no `depends_on_ff` value. Action: draw from finish to finish. Expected: only
+  `depends_on_ff` is added after the note write.
+
+  Before:
+
+  ```yaml
+  date_start: 2026-03-05
+  date_end: 2026-03-06
+  ```
+
+  After:
+
+  ```yaml
+  date_start: 2026-03-05
+  date_end: 2026-03-06
+  depends_on_ff:
+    - "[[Predecessor FF]]"
+  ```
+
+- [ ] **SF relation.** Setup: `Predecessor SF` and `Successor SF` have valid planned dates;
+  `Successor SF` has no `depends_on_sf` value. Action: draw from start to finish. Expected: only
+  `depends_on_sf` is added after the note write.
+
+  Before:
+
+  ```yaml
+  date_start: 2026-03-05
+  date_end: 2026-03-06
+  ```
+
+  After:
+
+  ```yaml
+  date_start: 2026-03-05
+  date_end: 2026-03-06
+  depends_on_sf:
+    - "[[Predecessor SF]]"
+  ```
+
+- [ ] **Menu and type eligibility.** Setup: map two or more distinct relation properties. Action:
+  draw a line whose endpoints imply one mapped type, then draw one implying an unavailable type.
+  Expected: the small menu opens for the mapped choices, preselects the implied writable type, and
+  disables any unmapped, non-note or shared-property type with an explanation. A one-type mapping
+  saves without a menu.
+- [ ] **No date side effects.** Setup: use a successor with planned dates and a relation property.
+  Action: add and then remove a relation. Expected: each relation operation changes only that
+  relation property; Start and End remain unchanged, including for FS.
+- [ ] **Remove from an arrow.** Setup: put one relation on a pair and then two different relation
+  types on another pair. Action: remove each arrow. Expected: one relation is removed directly;
+  the pair with two relations opens a menu with only the existing types and no preselection.
+- [ ] **Keep a sibling relation.** Setup: `Successor Remove` depends on
+  `Predecessor Remove` by both FS and FF. Action: remove the FF relation from the inspector.
+  Expected: only the FF property changes; the FS link remains.
+
+  Before:
+
+  ```yaml
+  depends_on:
+    - "[[Predecessor Remove]]"
+  depends_on_ff:
+    - "[[Predecessor Remove]]"
+  ```
+
+  After:
+
+  ```yaml
+  depends_on:
+    - "[[Predecessor Remove]]"
+  depends_on_ff: []
+  ```
+
+- [ ] **Remove from the inspector.** Setup: put FS and FF relations on `Successor Inspector`, and
+  filter `Predecessor Hidden` out of the Base. Action: remove the listed FF relation in the
+  inspector. Expected: exactly FF is removed and FS remains.
+- [ ] **Refused second line.** Setup: add one relation between `Predecessor Pair` and
+  `Successor Pair`. Action: try to draw a second type between the same pair. Expected: the chart
+  refuses the second line. Add the second type through the successor's note properties and
+  refresh; both types are then shown.
+
+### Confirmed shifts
+
+#### Date values
+
+- [ ] **Two-step shift.** Setup: map Date properties. `Predecessor Date` has
+  `date_start: 2026-03-02` and `date_end: 2026-03-04`. `Successor Date` has
+  `date_start: 2026-03-05`, `date_end: 2026-03-07`, and depends on `Predecessor Date` by FS.
+  Set **When predecessor moves** to **Shift and maintain time between tasks**. Action: move both
+  predecessor endpoints two days later, review the impact, choose Continue, then confirm. Expected:
+  both notes' planned dates move by two days. No baseline, actual, forecast, progress or relation
+  property changes.
+
+  Before:
+
+  ```yaml
+  # Predecessor Date
+  date_start: 2026-03-02
+  date_end: 2026-03-04
+  ```
+
+  ```yaml
+  # Successor Date
+  date_start: 2026-03-05
+  date_end: 2026-03-07
+  depends_on:
+    - "[[Predecessor Date]]"
+  ```
+
+  After:
+
+  ```yaml
+  # Predecessor Date
+  date_start: 2026-03-04
+  date_end: 2026-03-06
+  ```
+
+  ```yaml
+  # Successor Date
+  date_start: 2026-03-07
+  date_end: 2026-03-09
+  depends_on:
+    - "[[Predecessor Date]]"
+  ```
+
+- [ ] **Move only.** Setup: use the Date pair above with **When predecessor moves** enabled.
+  Action: move the predecessor, then choose **Move only** in the first confirmation step.
+  Expected: only the directly edited note's planned dates are written; the successor stays put and
+  the resulting conflict is displayed.
+
+#### Date & time values
+
+- [ ] **Timed shift and precision.** Setup: map Date & time properties.
+  `Predecessor Timed` has `date_start: 2026-03-02T09:00` and `date_end: 2026-03-02T17:00`.
+  `Successor Timed` has `date_start: 2026-03-02T18:00`, `date_end: 2026-03-02T21:00`, and an FS
+  relation to `Predecessor Timed`. Set the scale to Day and enable maintain time. Action: move
+  both predecessor endpoints forward two hours and confirm in both steps. Expected: both notes
+  move two hours, minutes are retained, and no Date-only conversion, offset, or unrelated property
+  is written.
+
+  Before:
+
+  ```yaml
+  # Predecessor Timed
+  date_start: 2026-03-02T09:00
+  date_end: 2026-03-02T17:00
+  ```
+
+  ```yaml
+  # Successor Timed
+  date_start: 2026-03-02T18:00
+  date_end: 2026-03-02T21:00
+  depends_on:
+    - "[[Predecessor Timed]]"
+  ```
+
+  After:
+
+  ```yaml
+  # Predecessor Timed
+  date_start: 2026-03-02T11:00
+  date_end: 2026-03-02T19:00
+  ```
+
+  ```yaml
+  # Successor Timed
+  date_start: 2026-03-02T20:00
+  date_end: 2026-03-02T23:00
+  depends_on:
+    - "[[Predecessor Timed]]"
+  ```
+
+### Shift safety and interaction
+
+- [ ] **Cancel paths.** Setup: use a predecessor and successor that would shift. Action: test
+  Cancel, Escape, closing the dialog, and closing the view before confirmation. Expected: no note
+  changes, including no write to the direct edit.
+- [ ] **Outside edit.** Setup: prepare a shift preview, then change a planned date or dependency
+  property directly in the note before confirming. Action: continue the confirmation. Expected:
+  the operation is cancelled, no chart write occurs, and the view reloads from the note.
+- [ ] **Failure order.** Setup: prepare a three-note cascade and make the second note's write fail.
+  Action: confirm the shift. Expected: the first note remains changed, later writes stop, no
+  rollback is attempted, and the user is told which note changed and which did not.
+- [ ] **No downstream effect.** Setup: move a task with no affected successor. Action: move it
+  with either shift policy. Expected: the direct edit saves without a confirmation dialog.
+- [ ] **All link policies and boundaries.** Setup: prepare FS, SS, FF and SF chains, a diamond, a
+  cycle, a negative predecessor move, a finish resize, mixed Date/Date & time precision, and
+  blocked successors (no stored start, missing stored finish, calculated dates, phase, cycle,
+  finished work and deadline). Action: exercise **Shift only when dates overlap** and
+  **Shift and maintain time between tasks** for each applicable setup. Expected: duration is
+  preserved, each eligible task shifts at most once, cycles and blocked tasks do not propagate,
+  and blocked reasons appear in the preview. Do not expect an automatic shift through hidden
+  notes.
+- [ ] **Policy inactive.** Setup: make the view read-only, turn **Move bars** off, or map a needed
+  Start or End to a formula. Action: configure an automatic shift policy and attempt a move.
+  Expected: no downstream shift is applied.
+
+### Schedule health and critical path
+
+- [ ] **Actual and forecast edits.** Setup: enable schedule tracking and **Edit actual and forecast
+  dates**, and leave **Status date** empty. Action: set Actual start, Actual end and Forecast end in
+  the inspector. Expected: each edit changes only its own property.
+- [ ] **Actual bar.** Setup: a finished task with a short actual range. Action: drag and resize its
+  gray bar. Expected: only Actual start and Actual end change, and the full caption stays beside the bar.
+- [ ] **Milestones.** Setup: one milestone with and one without a stored start. Action: view them in
+  every scale and scroll horizontally. Expected: the diamond sits on the finish date, and no start
+  date is ever added.
+- [ ] **Conflicts.** Setup: one violated link of each type. Action: open each successor's inspector.
+  Expected: each row names the type and how far it is violated.
+- [ ] **Critical path.** Setup: a chain that ends before a linked deadline. Action: turn **Show
+  critical path** on and off. Expected: critical bars gain a thick outline and the word Critical, the
+  inspector shows float and reserve, and no note changes.
+
+### Native UI checks
+
+- [ ] **Keyboard only.** Setup: use a view with multiple mapped relation types and a shift preview.
+  Action: complete link menus and both confirmation steps using only the keyboard. Expected:
+  focus stays within each dialog, Escape cancels without writes, and Enter cannot approve a shift
+  by skipping the review step.
+- [ ] **Popout.** Setup: open the Base in an Obsidian popout. Action: inspect and use relation
+  editing and shift confirmation. Expected: dialogs are positioned in the correct window; record
+  any chart-library drag limitation without claiming it passed.
+- [ ] **Narrow pane.** Setup: resize the Base to a narrow pane. Action: open relation choices,
+  inspector relations and a multi-note shift preview. Expected: controls remain readable,
+  reachable and unclipped.
+- [ ] **Light and dark themes.** Setup: use each default theme with a red category and a green
+  category. Action: inspect relation lines, relation menus, shift previews and health markers.
+  Expected: text has at least 4.5:1 contrast and non-text markers at least 3:1 against adjacent
+  colors.
+- [ ] **Touch.** Setup: use a touch device with the same dummy Base. Action: draw or remove a
+  relation and move a bar with a shift preview. Expected: gestures and confirmation controls are
+  usable and no unintended note changes occur.
+- [ ] **Scale and scrolling.** Setup: use a sufficiently wide schedule with all configured scales.
+  Action: switch every scale and scroll horizontally, including after opening and closing the
+  inspector. Expected: lines stay attached to the correct bars and dates do not change.
+- [ ] **YAML review.** Setup: save a copy of each note's YAML before every edit. Action: compare
+  the note after relation changes, direct moves, confirmed shifts and cancellations. Expected:
+  only the properties allowed by each action changed; relation changes never move dates, and
+  shifts never change baseline, actual, forecast, progress or relation properties.
+
+### Results
+
+Nothing has been checked in a real Obsidian app yet. This section is reserved for a person
+performing the checks and recording the plugin code SHA, Obsidian version, device, and outcome.

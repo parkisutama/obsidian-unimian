@@ -455,10 +455,8 @@ describe("Gantt fast path for identical updates (PERF-002)", () => {
 //   - Calendar (src/views/BasesCalendarView.ts): view-mode switching calls FullCalendar's own
 //     changeView() directly; Unimian adds no timer/rAF/listener of its own on that path and
 //     never tears down/recreates the Calendar instance for it - already safe, verified here.
-//   - Gantt's dependency-line editor: docs/specs/gantt.md's D5/onDependencyCreate is implemented
-//     through the library's own built-in line-drawing UI (superseded, not custom drag code per
-//     gantt.md line 323), so there is no separate Unimian drag surface to test beyond the
-//     onDependencyCreate/onTasksChange write-back path already covered above.
+//   - Gantt relation edits veto the chart's task-array change and use the ordered changeLink
+//     write path; the relation editor's menu is the only Unimian surface added around drawing.
 
 describe("Swimlane drag-and-drop does not accumulate timers under rapid triggers (PERF-003)", () => {
 	function makeHost(doc: Document, containerEl: HTMLElement, boardEl: HTMLElement): DragHost {
