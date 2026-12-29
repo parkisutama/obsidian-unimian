@@ -106,6 +106,73 @@
 	border-radius: 6px;
 }
 
+/*
+ * The native bar stays as the milestone's drag, hit and dependency target, but only its diamond (::after)
+ * and lead-in line (::before) are visible. The library uses both for resize marks and hides them by state.
+ */
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone {
+	background: transparent;
+	box-shadow: none;
+	outline: none;
+}
+
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone .gantt-progress-fill {
+	display: none;
+}
+
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone .gantt-task-name {
+	position: absolute;
+	left: calc(var(--unimian-milestone-x, 50%) + 12px);
+	flex: none;
+	max-width: 160px;
+	padding: 0;
+	color: var(--text-normal);
+}
+
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone::before {
+	display: none;
+	inset-inline: 0 auto;
+	width: var(--unimian-milestone-x, 50%);
+	height: 1px;
+	background: var(--text-muted);
+	opacity: 1;
+}
+
+.unimian-gantt [data-milestone-lead] > .gantt-task-bar.unimian-gantt-milestone::before {
+	display: block;
+}
+
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone::after {
+	inset-inline: var(--unimian-milestone-x, 50%) auto;
+	box-sizing: border-box;
+	width: 24px;
+	height: 24px;
+	/* The transparent border keeps a 24px target around the 14px diamond on narrow bars. */
+	border: 5px solid transparent;
+	border-radius: 6px;
+	background: var(--gantt-bar-color, var(--interactive-accent)) padding-box;
+	opacity: 1;
+	pointer-events: auto;
+	transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.unimian-gantt
+	.gantt-task-bar.unimian-gantt-milestone:is(
+		:hover,
+		:focus-visible,
+		.selected,
+		.link-valid,
+		.link-invalid
+	)::after {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: -3px;
+}
+
+.unimian-gantt .gantt-task-bar.unimian-gantt-milestone.unimian-gantt-conflict::after {
+	outline: 2px solid var(--text-error);
+	outline-offset: -3px;
+}
+
 .unimian-gantt-detail {
 	display: flex;
 	flex-direction: column;
@@ -337,7 +404,7 @@
 /* Derived from Depends on: a bar that starts before a predecessor finishes, or waits on an
    unfinished one. The class lands on both the bar and its task-list row. */
 .unimian-gantt-chart .unimian-gantt-conflict .gantt-task-bar,
-.unimian-gantt-chart .gantt-task-bar.unimian-gantt-conflict {
+.unimian-gantt-chart .gantt-task-bar.unimian-gantt-conflict:not(.unimian-gantt-milestone) {
 	outline: 2px solid var(--text-error);
 	outline-offset: 1px;
 }
@@ -470,6 +537,53 @@
 	top: 22px;
 	height: 2px;
 	background: var(--text-muted);
+}
+
+/* The baseline shares the plan diamond's line; forecast and actual sit on the actual lane. */
+.unimian-gantt .unimian-schedule-track.milestone-link {
+	top: 50%;
+	height: 1px;
+	border-radius: 0;
+	background: var(--text-muted);
+}
+
+.unimian-gantt .unimian-schedule-track:is(.milestone-baseline, .milestone-forecast) {
+	width: 12px !important;
+	height: 12px;
+	transform: translate(-50%, 50%);
+}
+
+.unimian-gantt .unimian-schedule-track.milestone-baseline {
+	bottom: 50%;
+}
+
+.unimian-gantt .unimian-schedule-track.milestone-forecast {
+	bottom: 13px;
+	line-height: 12px;
+}
+
+/* Only the shape is rotated, so the caption beside it stays level. */
+.unimian-gantt .unimian-schedule-track:is(.milestone-baseline, .milestone-forecast)::before {
+	position: absolute;
+	inset: 0;
+	box-sizing: border-box;
+	border: 1px solid var(--text-muted);
+	border-radius: 1px;
+	background: var(--background-primary);
+	content: "";
+	transform: rotate(45deg);
+}
+
+.unimian-gantt .unimian-schedule-track.milestone-forecast::before {
+	border-style: dashed;
+}
+
+.unimian-gantt .unimian-schedule-track.milestone-actual {
+	width: 18px !important;
+	transform: translateX(-50%);
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+	text-align: center;
 }
 
 .unimian-gantt .unimian-schedule-track.open {

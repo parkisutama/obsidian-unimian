@@ -13,6 +13,8 @@ import { compareSequence } from "../../core/gantt/sequence";
 import type { EntrySnapshotGroup } from "../../platform/bases/entrySnapshotAdapter";
 import type { GanttOptions, GanttScale } from "./options";
 
+export const MILESTONE_CLASS = "unimian-gantt-milestone";
+
 export interface GanttMappingServices {
 	resolveLink(target: string, sourcePath: string): { path: string; name: string } | null;
 	resolveColor(entry: EntrySnapshot, category: string | null): string | null;
@@ -25,6 +27,7 @@ export interface GanttMappingResult {
 	schedules: Map<string, ScheduleInput>;
 	tasks: Task[];
 	unscheduled: EntrySnapshot[];
+	fixedStart: ReadonlySet<string>;
 	cycles: string[];
 	/** Depends on links that name no note in the vault (links to notes filtered out of the Base are not listed). */
 	unresolved: GanttUnresolvedLink[];
@@ -123,6 +126,9 @@ export function mapSnapshotsToGanttTasks(
 	const phaseById = new Map(phaseTree.nodes.map((node) => [node.id, node]));
 	const tasks = new Map<string, Task>();
 	const unscheduled: EntrySnapshot[] = [];
+	const fixedStart = new Set<string>();
+	// A note with child tasks is drawn as a phase, whatever its category.
+	const phaseIds = new Set(phaseTree.nodes.map((node) => node.parentId));
 	const unresolved: GanttUnresolvedLink[] = [];
 
 	for (const entry of entries) {
@@ -163,22 +169,29 @@ export function mapSnapshotsToGanttTasks(
 			});
 		}
 		const startValue = options.start ? entry.values.get(options.start) : undefined;
-		if (startValue?.kind !== "date") {
+		const endValue = options.end ? entry.values.get(options.end) : undefined;
+		const drawnMilestone =
+			schedules.get(entry.path)?.milestone !== undefined && !phaseIds.has(entry.path);
+		// Without a stored start the finish stands in for it. The stand-in is never written.
+		const fixedMilestone =
+			drawnMilestone && (!startValue || startValue.kind === "missing") && endValue?.kind === "date";
+		const startDate = fixedMilestone ? endValue : startValue;
+		if (startDate?.kind !== "date") {
 			unscheduled.push(entry);
 			continue;
 		}
-		const dateType = startValue?.kind === "date" && startValue.hasTime ? "datetime" : "date";
-		const start = readGanttDate(startValue.value, dateType, "start");
+		const dateType = startDate.hasTime ? "datetime" : "date";
+		const startSource = startDate.value;
+		const start = readGanttDate(startSource, dateType, "start");
 		if (!start) {
 			unscheduled.push(entry);
 			continue;
 		}
-		const startSource = startValue.value;
-		const endValue = options.end ? entry.values.get(options.end) : undefined;
 		let end =
 			endValue?.kind === "date"
 				? readGanttDate(endValue.value, endValue.hasTime ? "datetime" : "date", "end")
 				: null;
+		if (fixedMilestone) fixedStart.add(entry.path);
 		if (!end)
 			end =
 				dateType === "date"
@@ -214,9 +227,10 @@ export function mapSnapshotsToGanttTasks(
 			sequence: phase.sequence,
 			...(progress === undefined ? {} : { progress }),
 			...(color ? { color } : {}),
+			...(drawnMilestone ? { className: MILESTONE_CLASS } : {}),
 			...(dependencies.length ? { dependencies } : {}),
-			allowMove: formulaDates ? false : undefined,
-			allowResize: formulaDates ? false : undefined,
+			allowMove: formulaDates || fixedMilestone ? false : undefined,
+			allowResize: formulaDates || fixedMilestone ? false : undefined,
 		});
 	}
 
@@ -251,6 +265,7 @@ export function mapSnapshotsToGanttTasks(
 		schedules,
 		tasks: [...tasks.values()].sort((a, b) => compareSequence(a.sequence, b.sequence)),
 		unscheduled,
+		fixedStart,
 		cycles: phaseTree.cycles,
 		unresolved,
 	};

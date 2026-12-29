@@ -44,7 +44,8 @@ export type ScheduleLabel =
 	| "waiting"
 	| "close"
 	| "openNote"
-	| "localTime";
+	| "localTime"
+	| "milestoneNoShift";
 
 export type ScheduleEditReason =
 	| "read-only"
@@ -134,6 +135,7 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		close: "Close details",
 		openNote: "Open note",
 		localTime: "Local time",
+		milestoneNoShift: "Successors will not shift when this finish changes.",
 	},
 	id: {
 		scheduleTracking: "Pelacakan jadwal",
@@ -168,6 +170,7 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		close: "Tutup detail",
 		openNote: "Buka catatan",
 		localTime: "Waktu lokal",
+		milestoneNoShift: "Penerus tidak akan bergeser saat tanggal selesai ini diubah.",
 	},
 };
 

@@ -22,7 +22,13 @@ const input = {
 const grid =
 	'<div class="gantt-grid-row" data-row-id="A.md" style="transform: translateY(38px)"></div>';
 
-function mount(markup: string, record: ScheduleInput = input, showPerformance = false) {
+function mount(
+	markup: string,
+	record: ScheduleInput = input,
+	showPerformance = false,
+	toggles: Partial<{ showBaseline: boolean; showActual: boolean; showForecast: boolean }> = {},
+	taskNames?: ReadonlyMap<string, string>,
+) {
 	const host = document.createElement("div");
 	host.innerHTML = `<div class="gantt-content" style="width: 1000px">
 		<div class="gantt-task-row" style="transform: translateY(38px)"></div>
@@ -30,10 +36,11 @@ function mount(markup: string, record: ScheduleInput = input, showPerformance = 
 	</div>`;
 	const update = scheduleRangeHandler(host);
 	const dispose = mountScheduleTracks(host, new Map([["A.md", record]]), {
-		showActual: true,
-		showBaseline: true,
-		showForecast: true,
+		showActual: toggles.showActual ?? true,
+		showBaseline: toggles.showBaseline ?? true,
+		showForecast: toggles.showForecast ?? true,
 		showPerformance,
+		taskNames,
 	});
 	update({ start: new Date("2026-01-01"), end: new Date("2026-01-11") });
 	return { host, dispose, update };
@@ -323,20 +330,223 @@ it("anchors unstarted milestone captions at the end of the planned finish day", 
 	expect(awaiting.host.querySelector(".missing")?.textContent).toBe("○Awaiting confirmation");
 	expect(awaiting.host.querySelector<HTMLElement>(".missing")?.style.left).toBe("500px");
 	awaiting.dispose();
-	const atRisk = mount(
-		grid,
+	const risky: ScheduleInput = {
+		milestone: "event",
+		baselineEnd: "2026-01-05",
+		plannedEnd: "2026-01-05",
+		forecastEnd: "2026-01-06",
+		cutoff: "2026-01-04",
+		progress: 40,
+	};
+	const hiddenForecast = mount(grid, risky, true, { showForecast: false });
+	expect(hiddenForecast.host.querySelector(".missing")?.textContent).toBe("▲At risk");
+	expect(hiddenForecast.host.querySelector<HTMLElement>(".missing")?.style.left).toBe("500px");
+	hiddenForecast.dispose();
+	const atRisk = mount(grid, risky, true);
+	const labels = [...atRisk.host.querySelectorAll(".unimian-track-label")];
+	expect(labels.map((label) => label.textContent)).toEqual(["▲At risk · 6 Jan · +1d"]);
+	expect(labels[0]?.parentElement?.classList.contains("milestone-forecast")).toBe(true);
+	atRisk.dispose();
+});
+
+it("keeps the milestone lead-in when the chart rewrites the bar's class", () => {
+	const markup = `<div class="gantt-grid-row" data-row-id="A.md" style="transform: translateY(38px)"></div>
+		<div class="gantt-task-row" style="transform: translateY(38px)">
+			<div class="gantt-bar-wrap" style="left: 0px">
+				<div class="gantt-task-bar unimian-gantt-milestone" data-task-id="A.md"></div>
+			</div>
+		</div>`;
+	const lead = (plannedStart: string): boolean => {
+		const { host, dispose } = mount(markup, {
+			milestone: "event",
+			plannedStart,
+			plannedEnd: "2026-01-04",
+			cutoff: "2026-01-02",
+		});
+		host.querySelector(".gantt-task-bar")!.className =
+			"gantt-task-bar unimian-gantt-milestone gantt-task-bar--hover";
+		const shown = host.querySelector(".gantt-bar-wrap")!.hasAttribute("data-milestone-lead");
+		dispose();
+		return shown;
+	};
+	expect(lead("2026-01-01")).toBe(true);
+	expect(lead("2026-01-04")).toBe(false);
+});
+
+it("does not draw the ordinary actual lane for a milestone with an actual start", () => {
+	const { host, dispose } = mount(grid, {
+		milestone: "event",
+		plannedEnd: "2026-01-08",
+		actualStart: "2026-01-02",
+		cutoff: "2026-01-04",
+	});
+	expect(host.querySelector(".actual.open")).toBeNull();
+	dispose();
+});
+
+it("draws milestone diamonds and track markers at the inclusive finish-day center", async () => {
+	const markup = `<div class="gantt-grid-row" data-row-id="A.md" style="transform: translateY(38px)"></div>
+		<div class="gantt-task-row" style="transform: translateY(38px)">
+			<div class="gantt-bar-wrap" style="left: 0px">
+				<div class="gantt-task-bar unimian-gantt-milestone" data-task-id="A.md"></div>
+			</div>
+		</div>`;
+	const { host, dispose } = mount(
+		markup,
 		{
 			milestone: "event",
+			plannedStart: "2026-01-01",
+			plannedEnd: "2026-01-04",
 			baselineEnd: "2026-01-05",
-			plannedEnd: "2026-01-05",
-			forecastEnd: "2026-01-06",
-			cutoff: "2026-01-04",
+			actualEnd: "2026-01-07",
+			cutoff: "2026-01-08",
 		},
 		true,
+		{},
+		new Map([["A.md", "Design approval"]]),
 	);
-	expect(atRisk.host.querySelector(".missing")?.textContent).toBe("▲At risk");
-	expect(atRisk.host.querySelector<HTMLElement>(".missing")?.style.left).toBe("500px");
-	atRisk.dispose();
+	const wrap = host.querySelector<HTMLElement>(".gantt-bar-wrap")!;
+	expect(Number.parseFloat(wrap.style.getPropertyValue("--unimian-milestone-x"))).toBe(350);
+	const bar = host.querySelector<HTMLElement>(".gantt-task-bar")!;
+	expect(bar.tabIndex).toBe(0);
+	expect(host.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+	expect(bar.getAttribute("aria-label")).toContain("Design approval");
+	expect(bar.getAttribute("aria-label")).toContain("2026-01-04");
+	expect(host.querySelector(".milestone-baseline")).not.toBeNull();
+	expect(host.querySelector<HTMLElement>(".milestone-baseline")?.style.left).toBe("450px");
+	expect(host.querySelector<HTMLElement>(".milestone-link")?.style.width).toBe("100px");
+	expect(host.querySelector(".milestone-actual")?.textContent).toContain("✓");
+	expect(host.querySelector(".actual")).toBeNull();
+	expect(host.querySelector(".milestone-actual .unimian-track-label")?.textContent).toContain(
+		"■Delayed · 7 Jan · +2d",
+	);
+	wrap.remove();
+	const replacement = document.createElement("div");
+	replacement.className = "gantt-bar-wrap";
+	replacement.style.left = "0px";
+	replacement.innerHTML =
+		'<div class="gantt-task-bar unimian-gantt-milestone" data-task-id="A.md"></div>';
+	host.querySelector(".gantt-task-row")?.appendChild(replacement);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(Number.parseFloat(replacement.style.getPropertyValue("--unimian-milestone-x"))).toBe(350);
+	dispose();
+	const equal = mount(grid, {
+		milestone: "event",
+		baselineStart: "2026-01-01",
+		baselineEnd: "2026-01-05",
+		plannedEnd: "2026-01-05",
+		cutoff: "2026-01-04",
+	});
+	expect(equal.host.querySelector(".milestone-baseline, .milestone-link")).toBeNull();
+	equal.dispose();
+});
+
+it("centers a minute milestone on its stored minute and leaves ordinary tasks unmarked", () => {
+	const milestone = mount(
+		`<div class="gantt-grid-row" data-row-id="A.md" style="transform: translateY(38px)"></div>
+		<div class="gantt-task-row" style="transform: translateY(38px)">
+			<div class="gantt-bar-wrap" style="left: 452.083px">
+				<div class="gantt-task-bar unimian-gantt-milestone" data-task-id="A.md"></div>
+			</div>
+		</div>`,
+		{
+			milestone: "event",
+			plannedEnd: "2026-01-05T12:30",
+			cutoff: "2026-01-04T12:00",
+		},
+	);
+	const wrap = milestone.host.querySelector<HTMLElement>(".gantt-bar-wrap")!;
+	expect(
+		Number.parseFloat(wrap.style.getPropertyValue("--unimian-milestone-x")) +
+			Number.parseFloat(wrap.style.left),
+	).toBeCloseTo(452.083);
+	milestone.dispose();
+	const ordinary = mount(
+		`<div class="gantt-grid-row" data-row-id="A.md" style="transform: translateY(38px)"></div>
+		<div class="gantt-task-row" style="transform: translateY(38px)">
+			<div class="gantt-bar-wrap" style="left: 400px">
+				<div class="gantt-task-bar" data-task-id="A.md"></div>
+			</div>
+		</div>`,
+		{ plannedEnd: "2026-01-05", cutoff: "2026-01-04" },
+	);
+	expect(
+		ordinary.host.querySelector(".milestone-baseline, .milestone-actual, .milestone-forecast"),
+	).toBeNull();
+	ordinary.dispose();
+});
+
+it("draws only current forecast markers and honors each milestone track toggle", () => {
+	const markup = `<div class="gantt-grid-row" data-row-id="A.md" style="transform: translateY(38px)"></div>
+		<div class="gantt-task-row" style="transform: translateY(38px)">
+			<div class="gantt-bar-wrap" style="left: 400px">
+				<div class="gantt-task-bar unimian-gantt-milestone" data-task-id="A.md"></div>
+			</div>
+		</div>`;
+	const current = mount(markup, {
+		milestone: "event",
+		plannedEnd: "2026-01-05",
+		forecastEnd: "2026-01-09",
+		cutoff: "2026-01-08",
+	});
+	expect(current.host.querySelector(".milestone-forecast")).not.toBeNull();
+	current.dispose();
+	const stale = mount(markup, {
+		milestone: "event",
+		plannedEnd: "2026-01-05",
+		forecastEnd: "2026-01-07",
+		cutoff: "2026-01-08",
+	});
+	expect(stale.host.querySelector(".milestone-forecast")).toBeNull();
+	stale.dispose();
+	const finished = mount(markup, {
+		milestone: "event",
+		plannedEnd: "2026-01-05",
+		actualEnd: "2026-01-07",
+		forecastEnd: "2026-01-09",
+		cutoff: "2026-01-08",
+	});
+	expect(finished.host.querySelector(".milestone-actual")).not.toBeNull();
+	expect(finished.host.querySelector(".milestone-forecast")).toBeNull();
+	finished.dispose();
+	const deadline = mount(markup, {
+		milestone: "deadline",
+		plannedEnd: "2026-01-05",
+		baselineEnd: "2026-01-10",
+		forecastEnd: "2026-01-09",
+		cutoff: "2026-01-04",
+	});
+	expect(deadline.host.querySelector(".milestone-forecast")).not.toBeNull();
+	expect(deadline.host.querySelector(".milestone-forecast .unimian-track-label")).toBeNull();
+	deadline.dispose();
+	const hidden = mount(
+		markup,
+		{
+			milestone: "event",
+			plannedEnd: "2026-01-05",
+			baselineEnd: "2026-01-03",
+			forecastEnd: "2026-01-09",
+			cutoff: "2026-01-08",
+		},
+		false,
+		{ showBaseline: false, showForecast: false },
+	);
+	expect(hidden.host.querySelector(".milestone-baseline")).toBeNull();
+	expect(hidden.host.querySelector(".milestone-forecast")).toBeNull();
+	hidden.dispose();
+	const actualHidden = mount(
+		markup,
+		{
+			milestone: "event",
+			plannedEnd: "2026-01-05",
+			actualEnd: "2026-01-07",
+			cutoff: "2026-01-08",
+		},
+		false,
+		{ showActual: false, showBaseline: false, showForecast: false },
+	);
+	expect(actualHidden.host.querySelector(".milestone-actual")).toBeNull();
+	actualHidden.dispose();
 });
 
 it("places every caption beside a wide lane with narrow placement", () => {

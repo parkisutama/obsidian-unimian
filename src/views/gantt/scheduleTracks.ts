@@ -10,6 +10,7 @@ import {
 	withScheduleCutoff,
 } from "../../core/gantt/scheduleTracking";
 import { scheduleText } from "./scheduleText";
+import { MILESTONE_CLASS } from "./taskMapping";
 
 interface TrackOptions {
 	showBaseline: boolean;
@@ -17,6 +18,7 @@ interface TrackOptions {
 	showForecast: boolean;
 	showPerformance?: boolean;
 	showProgress?: boolean;
+	taskNames?: ReadonlyMap<string, string>;
 }
 
 interface TrackLabel {
@@ -88,12 +90,19 @@ function drawRow(
 		return { text: parts.join(" · "), signal, fallback: text.health[health.state] };
 	}
 
-	function add(kind: string, start: number, end: number, caption?: TrackLabel): void {
+	function add(
+		kind: string,
+		start: number,
+		end: number,
+		caption?: TrackLabel,
+		markerText?: string,
+	): void {
 		const track = doc.createElement("span");
 		const width = (end - start) * scale;
 		track.className = "unimian-schedule-track " + kind;
 		track.style.left = (start - origin) * scale + "px";
 		track.style.width = width + "px";
+		if (markerText) track.appendChild(doc.createTextNode(markerText));
 		if (caption?.text) {
 			const labelElement = doc.createElement("span");
 			labelElement.className = "unimian-track-label";
@@ -109,7 +118,7 @@ function drawRow(
 			track.appendChild(labelElement);
 			track.classList.add("narrow");
 		}
-		if (caption) {
+		if (caption && !input.milestone) {
 			track.tabIndex = 0;
 			track.dataset.scheduleId = row.dataset.scheduleKey ?? "";
 			track.setAttribute("aria-label", caption.text || caption.fallback || "");
@@ -132,6 +141,7 @@ function drawRow(
 	const baseline = scheduleMinute(baselineStart);
 	const commitment = scheduleMinute(baselineEnd);
 	if (
+		!input.milestone &&
 		options.showBaseline &&
 		(baselineStart !== plannedStart || baselineEnd !== plannedEnd) &&
 		baseline !== undefined &&
@@ -149,6 +159,89 @@ function drawRow(
 	const forecast = scheduleMinute(forecastEnd);
 	const day = cutoff?.length === 10 ? 1440 : 0;
 	const boundary = asOf + day;
+	if (input.milestone) {
+		const center = (value?: string): number | undefined => {
+			const minute = scheduleMinute(value);
+			return minute === undefined ? undefined : minute + (value?.length === 10 ? 720 : 0);
+		};
+		const planned = center(plannedEnd);
+		const baselineFinish = center(baselineEnd);
+		if (
+			options.showBaseline &&
+			planned !== undefined &&
+			baselineFinish !== undefined &&
+			plannedEnd !== baselineEnd
+		) {
+			add("milestone-link", Math.min(baselineFinish, planned), Math.max(baselineFinish, planned));
+			add("milestone-baseline marker", baselineFinish, baselineFinish);
+		}
+		const needsAttention = health.state === "awaiting" || health.state === "at-risk";
+		const observed = finish !== undefined && actualEnd?.length === cutoff?.length && finish <= asOf;
+		if (observed && options.showActual) {
+			const parts: string[] = [];
+			const captioned = options.showPerformance && health.state !== "no-baseline";
+			if (captioned) parts.push(text.health[health.state]);
+			parts.push(
+				new Intl.DateTimeFormat(text.locale, {
+					day: "numeric",
+					month: "short",
+					timeZone: "UTC",
+				}).format(finish * 60000),
+			);
+			if (health.finishVariance !== undefined)
+				parts.push(text.variance(health.finishVariance, health.unit));
+			add(
+				"milestone-actual marker",
+				center(actualEnd)!,
+				center(actualEnd)!,
+				{
+					text: parts.join(" · "),
+					signal: captioned ? health.signal : undefined,
+				},
+				"✓",
+			);
+		} else if (
+			!observed &&
+			options.showForecast &&
+			forecast !== undefined &&
+			forecastEnd?.length === cutoff?.length &&
+			forecast >= asOf
+		) {
+			const parts: string[] = [];
+			if (needsAttention) {
+				if (options.showPerformance) parts.push(text.health[health.state]);
+				parts.push(
+					new Intl.DateTimeFormat(text.locale, {
+						day: "numeric",
+						month: "short",
+						timeZone: "UTC",
+					}).format(forecast * 60000),
+				);
+				if (health.forecastVariance !== undefined)
+					parts.push(text.variance(health.forecastVariance, health.unit));
+			}
+			add(
+				"milestone-forecast marker",
+				center(forecastEnd)!,
+				center(forecastEnd)!,
+				parts.length
+					? {
+							text: parts.join(" · "),
+							signal: options.showPerformance ? health.signal : undefined,
+						}
+					: undefined,
+			);
+		}
+		// The forecast caption already says it; otherwise anchor it after the planned finish.
+		if (!observed && !row.querySelector(".milestone-forecast")) {
+			const due = scheduleMinute(plannedEnd);
+			if (needsAttention && due !== undefined && options.showActual) {
+				const after = due + (plannedEnd?.length === 10 ? 1440 : 0);
+				add("missing marker", after, after, label(false));
+			}
+		}
+		return;
+	}
 	if (actualEnd && (finish === undefined || actualEnd.length !== cutoff?.length)) return;
 	if (finish !== undefined && finish <= asOf) {
 		if (!options.showActual) return;
@@ -166,20 +259,11 @@ function drawRow(
 	if (started && options.showActual) {
 		add("actual open", start, boundary, label(true));
 	} else if (!started && options.showActual) {
-		const milestoneLane =
-			!input.milestone || health.state === "awaiting" || health.state === "at-risk";
-		if (milestoneLane) {
-			const due = scheduleMinute(plannedEnd);
-			const anchor = input.milestone
-				? due !== undefined
-					? due + (plannedEnd?.length === 10 ? 1440 : 0)
-					: undefined
-				: scheduleMinute(plannedStart);
-			if (anchor !== undefined) {
-				const overdue = due !== undefined && plannedEnd?.length === cutoff?.length && due < asOf;
-				add(overdue ? "missing overdue" : "missing", anchor, anchor, label(false));
-			}
-		}
+		const anchor = scheduleMinute(plannedStart);
+		const due = scheduleMinute(plannedEnd);
+		const overdue = due !== undefined && plannedEnd?.length === cutoff?.length && due < asOf;
+		if (anchor !== undefined)
+			add(overdue ? "missing overdue" : "missing", anchor, anchor, label(false));
 	}
 	if (options.showForecast && forecast !== undefined && forecastEnd?.length === cutoff?.length) {
 		const end = forecast + day;
@@ -236,6 +320,30 @@ export function mountScheduleTracks(
 			const origin = range.start.valueOf() / 60000;
 			// Gantt sizes every cell by elapsed UTC hours or days, including variable-length quarters.
 			const scale = parseFloat(content.style.width) / (range.end.valueOf() / 60000 - origin);
+			content
+				.querySelectorAll<HTMLElement>(`.gantt-task-bar.${MILESTONE_CLASS}[data-task-id]`)
+				.forEach((bar) => {
+					const id = bar.dataset.taskId ?? "";
+					const input = inputs.get(id);
+					const wrap = bar.closest<HTMLElement>(".gantt-bar-wrap");
+					if (!input?.milestone || !wrap) return;
+					const { plannedStart, plannedEnd } = input;
+					const end = scheduleMinute(plannedEnd);
+					const start = scheduleMinute(plannedStart ?? plannedEnd);
+					const finish = scheduleText(Boolean(input.indonesian)).labels.finish;
+					const name = options.taskNames?.get(id) ?? id;
+					bar.setAttribute("role", "group");
+					bar.setAttribute("aria-label", plannedEnd ? `${name}, ${finish} ${plannedEnd}` : name);
+					bar.tabIndex = 0;
+					// Kept on the wrap: the chart rewrites the bar's class on hover, drag and selection.
+					wrap.toggleAttribute(
+						"data-milestone-lead",
+						Boolean(plannedStart && plannedEnd && plannedStart !== plannedEnd),
+					);
+					if (start === undefined || end === undefined) return;
+					const center = end + (plannedEnd?.length === 10 ? 720 : 0);
+					wrap.style.setProperty("--unimian-milestone-x", `${(center - start) * scale}px`);
+				});
 			const now = new Date();
 			// Grid rows survive horizontal virtualization even when the planned bar is offscreen.
 			const rows = new Map<string, string>();

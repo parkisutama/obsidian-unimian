@@ -39,6 +39,9 @@ export interface GanttDetailPanelOptions {
 	>;
 	/** Resolves to a translated error, or null when saved. */
 	onScheduleDate?: (field: ScheduleField, value: string | null) => Promise<string | null>;
+	onPlanFinish?: (taskId: string, value: string | null) => Promise<string | null>;
+	fixedStartMilestone?: boolean;
+	dependencyShiftActive?: boolean;
 	openSections: Set<"performance" | "dependencies" | "properties">;
 	trackingProperties?: Readonly<
 		Partial<Record<"baselineStart" | "baselineEnd" | ScheduleField | "milestone", string>>
@@ -156,6 +159,15 @@ export function renderGanttDetail(
 	const editableEndType: GanttPropertyDateType = startType === "datetime" ? "datetime" : endType;
 	const editableStart = options.canEditStart && !task.readOnly && task.allowMove !== false;
 	const editableEnd = options.canEditEnd && !task.readOnly && task.allowResize !== false;
+	const fixedStartMilestone = Boolean(options.fixedStartMilestone);
+	const planFinishType: GanttPropertyDateType = options.schedule?.input.plannedEnd?.includes("T")
+		? "datetime"
+		: endType;
+	const canEditPlanFinish =
+		fixedStartMilestone &&
+		options.canEditEnd &&
+		!task.readOnly &&
+		Boolean(entry?.dateProperties.end?.startsWith("note."));
 	const text = scheduleText(Boolean(options.schedule?.input.indonesian));
 	const scheduleInputs = new Map<ScheduleField, HTMLInputElement>();
 	const updateDate = (boundary: "start" | "end", value: string) => {
@@ -301,6 +313,11 @@ export function renderGanttDetail(
 			text,
 			milestone,
 			path: task.id,
+			fixedStartMilestone,
+			dependencyShiftActive: options.dependencyShiftActive,
+			planFinishType,
+			canEditPlanFinish,
+			onPlanFinish: (value) => options.onPlanFinish?.(task.id, value) ?? Promise.resolve(null),
 			scheduleFields: options.scheduleFields,
 			onScheduleDate: options.onScheduleDate,
 			onFieldRef: (field, input) => {

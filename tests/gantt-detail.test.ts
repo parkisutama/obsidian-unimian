@@ -7,6 +7,8 @@ import { render } from "preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type GanttDetailPanelOptions, renderGanttDetail } from "../src/views/gantt/detailPanel";
 
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 const task = (overrides: Partial<Task> = {}): Task => ({
 	id: "Task.md",
 	name: "Task",
@@ -406,6 +408,109 @@ describe("Gantt detail inspector layout (P1-T7)", () => {
 		expect(report).not.toContain("Duration");
 		expect(h.host.textContent).toContain("2026-03-10");
 		expect(h.host.textContent).not.toContain("2026-03-02");
+	});
+
+	it("explains that a fixed-start milestone does not shift successors only for an active policy", () => {
+		const fixed = {
+			input: { milestone: "event" as const, plannedEnd: "2026-03-10", cutoff: "2026-03-06" },
+			comparison: "both" as const,
+		};
+		const active = mount(task(), {
+			schedule: fixed,
+			fixedStartMilestone: true,
+			dependencyShiftActive: true,
+		});
+		expect(active.host.textContent).toContain(
+			"Successors will not shift when this finish changes.",
+		);
+		const inactive = mount(task(), {
+			schedule: fixed,
+			fixedStartMilestone: true,
+			dependencyShiftActive: false,
+		});
+		expect(inactive.host.textContent).not.toContain("Successors will not shift");
+		const movable = mount(task(), {
+			schedule: {
+				input: { ...fixed.input, plannedStart: "2026-03-09" },
+				comparison: fixed.comparison,
+			},
+			fixedStartMilestone: false,
+			dependencyShiftActive: true,
+		});
+		expect(movable.host.textContent).not.toContain("Successors will not shift");
+	});
+
+	it("edits a fixed-start milestone finish through its stored schedule field", async () => {
+		const onPlanFinish = vi.fn().mockResolvedValue(null);
+		const h = mount(task({ allowResize: false }), {
+			schedule: {
+				input: {
+					milestone: "event",
+					plannedEnd: "2026-03-10",
+					cutoff: "2026-03-06",
+				},
+				comparison: "both",
+			},
+			fixedStartMilestone: true,
+			onPlanFinish,
+			canEditEnd: true,
+		});
+		const finish = h.host.querySelector<HTMLInputElement>('[aria-label="Finish"]')!;
+		expect(finish.disabled).toBe(false);
+		expect(finish.parentElement?.classList.contains("unimian-gantt-detail__schedule-editor")).toBe(
+			true,
+		);
+		finish.value = "2026-03-11";
+		finish.dispatchEvent(new Event("input", { bubbles: true }));
+		finish.dispatchEvent(new FocusEvent("blur"));
+		finish.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+		await flush();
+		expect(onPlanFinish).toHaveBeenCalledWith("Task.md", "2026-03-11");
+		finish.value = "";
+		finish.dispatchEvent(new Event("input", { bubbles: true }));
+		finish.dispatchEvent(new FocusEvent("blur"));
+		finish.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+		await flush();
+		expect(onPlanFinish).toHaveBeenCalledTimes(1);
+	});
+
+	it("localizes the fixed-start successor note in Indonesian", () => {
+		const h = mount(task(), {
+			schedule: {
+				input: {
+					milestone: "event",
+					plannedEnd: "2026-03-10",
+					cutoff: "2026-03-06",
+					indonesian: true,
+				},
+				comparison: "both",
+			},
+			fixedStartMilestone: true,
+			dependencyShiftActive: true,
+		});
+		expect(h.host.textContent).toContain(
+			"Penerus tidak akan bergeser saat tanggal selesai ini diubah.",
+		);
+		expect(h.host.textContent).not.toContain("Successors will not shift");
+	});
+
+	it("locks a fixed-start milestone finish when End is not an editable note field", () => {
+		const h = mount(task({ allowResize: false }), {
+			schedule: {
+				input: { milestone: "event", plannedEnd: "2026-03-10", cutoff: "2026-03-06" },
+				comparison: "both",
+			},
+			fixedStartMilestone: true,
+			canEditEnd: true,
+			entry: {
+				dateProperties: { start: null, end: "formula.end" },
+				dateTypes: { start: "date", end: "date" },
+				propertyNames: new Map(),
+				values: new Map(),
+				visibleProperties: [],
+			},
+		});
+		expect(h.host.querySelector<HTMLInputElement>('[aria-label="Finish"]')?.disabled).toBe(true);
 	});
 
 	it("uses Indonesian for inspector headings, prompts, and section names", () => {

@@ -4,13 +4,17 @@
 import { describe, expect, it } from "vitest";
 import type { EntrySnapshot } from "../src/core/entries/EntrySnapshot";
 import type { NormalizedValue } from "../src/core/entries/NormalizedValue";
+import {
+	annotateDependencyStatus,
+	computeDependencyStatus,
+} from "../src/core/gantt/dependencyStatus";
 import type { EntrySnapshotGroup } from "../src/platform/bases/entrySnapshotAdapter";
 import {
 	editableScheduleFields,
 	getGanttViewOptions,
 	readGanttOptions,
 } from "../src/views/gantt/options";
-import { mapSnapshotsToGanttTasks } from "../src/views/gantt/taskMapping";
+import { MILESTONE_CLASS, mapSnapshotsToGanttTasks } from "../src/views/gantt/taskMapping";
 
 const snapshot = (path: string, values: Record<string, NormalizedValue>): EntrySnapshot => ({
 	path,
@@ -490,6 +494,141 @@ describe("Schedule tracking options", () => {
 		]);
 		expect(kinds({ ganttMilestoneValue: "Kontrak" })).toEqual(["deadline", undefined, undefined]);
 		expect(kinds({})).toEqual([undefined, undefined, undefined]);
+	});
+
+	it("maps finish-only milestone starts temporarily and marks scheduled milestones", () => {
+		const result = mapSnapshotsToGanttTasks(
+			[
+				group([
+					snapshot("Date.md", {
+						"note.kind": text("Event"),
+						"note.end": date("2026-03-12"),
+					}),
+					snapshot("Minute.md", {
+						"note.kind": text("Event"),
+						"note.end": date("2026-03-12T09:00", true),
+					}),
+					snapshot("Both.md", {
+						"note.kind": text("Event"),
+						"note.start": date("2026-03-10"),
+						"note.end": date("2026-03-12"),
+					}),
+					snapshot("Start.md", {
+						"note.kind": text("Event"),
+						"note.start": date("2026-03-10"),
+					}),
+					snapshot("Broken.md", {
+						"note.kind": text("Event"),
+						"note.start": date("broken"),
+						"note.end": date("2026-03-12"),
+					}),
+					snapshot("Ordinary.md", { "note.end": date("2026-03-12") }),
+				]),
+			],
+			options({
+				ganttTracking: true,
+				ganttMilestoneProperty: "note.kind",
+				ganttMilestoneEventValue: "Event",
+				ganttStart: "note.start",
+				ganttEnd: "note.end",
+				ganttReadOnly: false,
+			}),
+			services,
+		);
+		const task = (id: string) => result.tasks.find((item) => item.id === id)!;
+		expect(task("Date.md")).toMatchObject({
+			startDate: "2026-03-12",
+			endDate: "2026-03-13",
+			allowMove: false,
+			allowResize: false,
+			className: MILESTONE_CLASS,
+		});
+		expect(result.fixedStart).toEqual(new Set(["Date.md", "Minute.md"]));
+		expect(task("Minute.md")).toMatchObject({
+			startDate: "2026-03-12T09:00",
+			endDate: "2026-03-12T09:00",
+			className: MILESTONE_CLASS,
+		});
+		expect(task("Both.md")).toMatchObject({
+			startDate: "2026-03-10",
+			endDate: "2026-03-13",
+			className: MILESTONE_CLASS,
+		});
+		expect(result.fixedStart.has("Both.md")).toBe(false);
+		expect(task("Start.md").className).toBe(MILESTONE_CLASS);
+		expect(result.unscheduled.map((entry) => entry.path)).toEqual(["Broken.md", "Ordinary.md"]);
+		expect(
+			annotateDependencyStatus(
+				result.tasks,
+				computeDependencyStatus(result.tasks, { trackCompletion: false }),
+			).find((item) => item.id === "Date.md")?.className,
+		).toContain(MILESTONE_CLASS);
+	});
+
+	it("does not classify finish-only notes when tracking is off or draw milestone phases", () => {
+		const untracked = mapSnapshotsToGanttTasks(
+			[group([snapshot("Off.md", { "note.end": date("2026-03-12") })])],
+			options({ ganttEnd: "note.end", ganttMilestoneProperty: "note.kind" }),
+			services,
+		);
+		expect(untracked.unscheduled.map((entry) => entry.path)).toEqual(["Off.md"]);
+
+		const phase = mapSnapshotsToGanttTasks(
+			[
+				group([
+					snapshot("Phase.md", {
+						"note.kind": text("Event"),
+						"note.start": date("2026-03-10"),
+						"note.end": date("2026-03-10"),
+					}),
+					snapshot("Child.md", {
+						"note.parent": link("Phase"),
+						"note.start": date("2026-03-11"),
+					}),
+				]),
+			],
+			options({
+				ganttTracking: true,
+				ganttMilestoneProperty: "note.kind",
+				ganttMilestoneEventValue: "Event",
+				ganttPhases: true,
+				ganttParent: "note.parent",
+				ganttStart: "note.start",
+				ganttEnd: "note.end",
+			}),
+			services,
+		);
+		expect(phase.schedules.get("Phase.md")?.milestone).toBe("event");
+		expect(phase.tasks.find((item) => item.id === "Phase.md")?.className).toBeUndefined();
+	});
+
+	it("never treats a finish-only milestone with child tasks as a fixed milestone", () => {
+		const result = mapSnapshotsToGanttTasks(
+			[
+				group([
+					snapshot("Phase.md", { "note.kind": text("Event"), "note.end": date("2026-03-20") }),
+					snapshot("Child.md", {
+						"note.parent": link("Phase"),
+						"note.start": date("2026-03-11"),
+						"note.end": date("2026-03-12"),
+					}),
+				]),
+			],
+			options({
+				ganttTracking: true,
+				ganttMilestoneProperty: "note.kind",
+				ganttMilestoneEventValue: "Event",
+				ganttPhases: true,
+				ganttParent: "note.parent",
+				ganttStart: "note.start",
+				ganttEnd: "note.end",
+			}),
+			services,
+		);
+		expect(result.fixedStart.size).toBe(0);
+		const phase = result.tasks.find((item) => item.id === "Phase.md");
+		expect(phase?.className).toBeUndefined();
+		if (phase) expect(phase).toMatchObject({ startDate: "2026-03-11", endDate: "2026-03-13" });
 	});
 
 	it("preserves missing commitments and unscheduled evidence", () => {

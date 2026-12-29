@@ -526,6 +526,57 @@ describe("Gantt schedule evidence editing (P1-T8)", () => {
 		h.view.onunload();
 	});
 
+	it("writes a fixed-start milestone finish only through the schedule queue", async () => {
+		const updateRange = vi.fn().mockResolvedValue({ ok: true });
+		const h = mount(
+			{
+				ganttTracking: true,
+				ganttReadOnly: false,
+				ganttStart: "note.missing_start",
+				ganttEnd: "note.end",
+				ganttMilestoneProperty: "note.kind",
+				ganttMilestoneEventValue: "Event",
+			},
+			{
+				date: { updateRange },
+				property: { setProperty: vi.fn(), setProperties: vi.fn() },
+			},
+			{
+				"note.kind": new StringValue("Event"),
+				"note.end": new DateValue("2026-03-12"),
+			},
+		);
+		expect(updateRange).not.toHaveBeenCalled();
+		const props = lastProps(h);
+		expect(props.tasks).toMatchObject([
+			{ startDate: "2026-03-12", endDate: "2026-03-13", allowResize: false },
+		]);
+		const update = vi.fn();
+		const host = document.createElement("div");
+		renderPreact(
+			(props.renderDetail as (value: unknown) => ComponentChild)({
+				task: (props.tasks as unknown[])[0],
+				update,
+				close: vi.fn(),
+			}),
+			host,
+		);
+		const finish = host.querySelector<HTMLInputElement>('[aria-label="Finish"]')!;
+		expect(finish.disabled).toBe(false);
+		expect(finish.parentElement?.classList.contains("unimian-gantt-detail__schedule-editor")).toBe(
+			true,
+		);
+		finish.value = "2026-03-13";
+		finish.dispatchEvent(new Event("input", { bubbles: true }));
+		finish.dispatchEvent(new FocusEvent("blur"));
+		finish.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+		await flush();
+		expect(host.querySelector(".unimian-gantt-detail__schedule-error")?.textContent).toBeFalsy();
+		expect(updateRange.mock.calls).toEqual([["A.md", "note.end", "2026-03-13"]]);
+		expect(update).not.toHaveBeenCalled();
+		h.view.onunload();
+	});
+
 	it("validates a later save against the earlier successful write before a Bases echo", async () => {
 		const updateRange = vi.fn().mockResolvedValue({ ok: true });
 		const h = mount(editConfig, { date: { updateRange } }, values);

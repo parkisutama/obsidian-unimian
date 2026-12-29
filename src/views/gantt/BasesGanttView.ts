@@ -303,6 +303,15 @@ export class BasesGanttView extends BasesView {
 			trackCompletion: Boolean(options.progress),
 		});
 		const chartTasks = annotateDependencyStatus(mapped.tasks, dependencyStatus);
+		const phaseIds = new Set(
+			chartTasks.map((task) => task.parentId).filter((id): id is string => id !== null),
+		);
+		const trackSchedules = new Map(
+			[...mapped.schedules].map(([id, input]) => [
+				id,
+				phaseIds.has(id) ? { ...input, milestone: undefined } : input,
+			]),
+		);
 		const taskNames = new Map(chartTasks.map((task) => [task.id, task.name]));
 		const freshCycles = mapped.cycles.filter((path) => !this.reportedCycles.has(path));
 		if (freshCycles.length) {
@@ -366,7 +375,7 @@ export class BasesGanttView extends BasesView {
 		const editableFields = editableScheduleFields(options);
 		writer.replaceScheduleGuards({
 			writable: new Set(editableFields.values()),
-			fixedStart: new Set(),
+			fixedStart: mapped.fixedStart,
 		});
 		// A formula has no frontmatter field to write, so an edit that needs one is switched off up front
 		// instead of failing after the drag.
@@ -484,6 +493,26 @@ export class BasesGanttView extends BasesView {
 			);
 			return save;
 		};
+		const saveMilestoneFinish = async (
+			path: string,
+			value: string | null,
+		): Promise<string | null> => {
+			const property = options.end;
+			if (
+				!mapped.fixedStart.has(path) ||
+				!property?.startsWith("note.") ||
+				!editable ||
+				!options.allowResize ||
+				!this.mutations.date
+			)
+				return scheduleText(tracking.indonesian).editReason("unmapped");
+			if (value === null) return null;
+			const result = await writer.writeScheduleDate(path, property, value);
+			if (!result.ok) return result.message;
+			const input = mapped.schedules.get(path);
+			if (input) mapped.schedules.set(path, { ...input, plannedEnd: value });
+			return null;
+		};
 		const detailEntry = (path: string): GanttDetailEntry | null => {
 			const entry = entriesByPath.get(path);
 			const types = dateTypes.get(path);
@@ -531,6 +560,9 @@ export class BasesGanttView extends BasesView {
 				entry: detailEntry(detailProps.task.id),
 				scheduleFields: tracking.enabled ? scheduleFieldsFor(detailProps.task.id) : undefined,
 				onScheduleDate: (field, value) => saveScheduleDate(detailProps.task.id, field, value),
+				onPlanFinish: saveMilestoneFinish,
+				fixedStartMilestone: mapped.fixedStart.has(detailProps.task.id),
+				dependencyShiftActive: options.dependencyShift !== "none",
 				schedule: mapped.schedules.has(detailProps.task.id)
 					? {
 							input: mapped.schedules.get(detailProps.task.id)!,
@@ -671,10 +703,11 @@ export class BasesGanttView extends BasesView {
 				tracking.showPerformance,
 			);
 		if (tracking.enabled)
-			this.clearTracks = mountScheduleTracks(this.containerEl, mapped.schedules, {
+			this.clearTracks = mountScheduleTracks(this.containerEl, trackSchedules, {
 				...tracking,
 				showProgress: options.showProgress,
 				showForecast: dual && tracking.showForecast,
+				taskNames,
 			});
 		const { actualStart, actualEnd } = tracking;
 		if (
