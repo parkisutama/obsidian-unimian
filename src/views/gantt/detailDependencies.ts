@@ -32,7 +32,7 @@ export interface GanttDependencyInfo {
 export interface DependencySectionProps {
 	task: Task;
 	info?: GanttDependencyInfo;
-	editable: boolean;
+	removableTypes: readonly DependencyType[];
 	open: boolean;
 	onToggle(open: boolean): void;
 	text: ScheduleText;
@@ -200,7 +200,7 @@ export function renderDependencySection(props: DependencySectionProps): Componen
 									type: "button",
 									"aria-label": `${props.text.labels.removeDependency} ${dependency.targetId}`,
 									disabled:
-										!props.editable ||
+										!props.removableTypes.includes(dependency.type) ||
 										task.readOnly ||
 										task.allowLinkDelete === false ||
 										!isChartLink(dependency),

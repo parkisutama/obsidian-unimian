@@ -14,9 +14,14 @@ import type { MissingReason } from "../../core/gantt/taskFacts";
 
 type TextPair = readonly [en: string, idText: string];
 type Language = "en" | "id";
+type LinkError = "create-disabled" | "delete-disabled" | "view-stale" | "no-existing";
+type LinkDisabledReason = "unmapped" | "calculated" | "shared" | "not-present";
 
 export type ScheduleLabel =
 	| "scheduleTracking"
+	| "linkAdd"
+	| "linkRemove"
+	| "linkCancel"
 	| "baseline"
 	| "currentPlan"
 	| "plan"
@@ -62,6 +67,10 @@ export type ScheduleEditReason =
 
 export interface ScheduleText {
 	locale: "en-GB" | "id-ID";
+	linkMeaning(type: DependencyType): string;
+	linkOnlyMapped(type: DependencyType): string;
+	linkError(reason: LinkError): string;
+	linkDisabledReason(reason: LinkDisabledReason): string;
 	health(health: ScheduleHealth): string;
 	labels: Readonly<Record<ScheduleLabel, string>>;
 	prompts: Readonly<Record<SchedulePrompt, string>>;
@@ -162,6 +171,9 @@ function performanceLabel(health: ScheduleHealth): string {
 
 const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 	en: {
+		linkAdd: "Add relation",
+		linkRemove: "Remove relation",
+		linkCancel: "Cancel",
 		scheduleTracking: "Schedule tracking",
 		baseline: "Baseline",
 		currentPlan: "Current plan",
@@ -199,6 +211,9 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		criticalPath: "Critical path (in this view)",
 	},
 	id: {
+		linkAdd: "Tambah hubungan",
+		linkRemove: "Hapus hubungan",
+		linkCancel: "Batal",
 		scheduleTracking: "Pelacakan jadwal",
 		baseline: "Baseline",
 		currentPlan: "Rencana saat ini",
@@ -275,6 +290,48 @@ const EDIT_REASONS: Record<ScheduleEditReason, TextPair> = {
 		"Properti ini dipakai bersama kolom lain yang dipetakan.",
 	],
 	"no-grant": ["Date write access is unavailable.", "Akses tulis tanggal tidak tersedia."],
+};
+
+const LINK_ERRORS: Record<LinkError, TextPair> = {
+	"create-disabled": [
+		"Could not add relation: this view does not allow drawing links.",
+		"Tidak dapat menambah hubungan: tampilan ini tidak mengizinkan pembuatan hubungan.",
+	],
+	"delete-disabled": [
+		"Could not remove relation: this view does not allow removing links.",
+		"Tidak dapat menghapus hubungan: tampilan ini tidak mengizinkan penghapusan hubungan.",
+	],
+	"view-stale": [
+		"Could not change relation: the view is still updating. Try again.",
+		"Tidak dapat mengubah hubungan: tampilan masih diperbarui. Coba lagi.",
+	],
+	"no-existing": [
+		"Could not remove relation: these notes are no longer linked.",
+		"Tidak dapat menghapus hubungan: kedua catatan sudah tidak terhubung.",
+	],
+};
+
+const LINK_DISABLED: Record<LinkDisabledReason, TextPair> = {
+	unmapped: [
+		"No property is mapped for this type in the view options.",
+		"Belum ada properti untuk jenis ini di setelan tampilan.",
+	],
+	calculated: ["This property cannot be written.", "Properti ini tidak dapat ditulis."],
+	shared: [
+		"Another relation type uses the same property.",
+		"Jenis hubungan lain memakai properti yang sama.",
+	],
+	"not-present": [
+		"These notes have no relation of this type.",
+		"Kedua catatan tidak punya hubungan jenis ini.",
+	],
+};
+
+const LINK_MEANINGS: Record<DependencyType, TextPair> = {
+	FS: ["starts after the predecessor finishes", "mulai setelah pendahulu selesai"],
+	SS: ["starts after the predecessor starts", "mulai setelah pendahulu mulai"],
+	FF: ["finishes after the predecessor finishes", "selesai setelah pendahulu selesai"],
+	SF: ["finishes after the predecessor starts", "selesai setelah pendahulu mulai"],
 };
 
 const DATE_LABELS = {
@@ -468,6 +525,14 @@ export function scheduleText(indonesian: boolean): ScheduleText {
 	}
 	return {
 		locale,
+		linkMeaning: (type) => pick(LINK_MEANINGS[type]),
+		linkOnlyMapped: (type) =>
+			pick([
+				`This view maps only ${type} relations.`,
+				`Tampilan ini hanya memetakan hubungan ${type}.`,
+			]),
+		linkError: (reason) => pick(LINK_ERRORS[reason]),
+		linkDisabledReason: (reason) => pick(LINK_DISABLED[reason]),
 		health: performanceLabel,
 		labels: LABELS[language],
 		prompts: PROMPTS[language],

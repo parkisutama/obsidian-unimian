@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
+import type { DependencyType } from "@jaeungkim/gantt-chart";
 import type { BasesAllOptions, BasesPropertyId, BasesViewConfig, TFile } from "obsidian";
 import * as obsidian from "obsidian";
 import type { ScheduleField } from "../../core/gantt/scheduleEvidence";
@@ -38,9 +39,17 @@ function readTracking(r: ViewConfigReader) {
 	const fields = trackingProperties(r);
 	const enabled = r.getBoolean("ganttTracking", false);
 	const protectedIds = Object.values(fields).filter((id) => id !== null);
-	const writable = ["Start", "End", "Progress", "DependencyFS", "Parent", "Order"].map((key) =>
-		r.getPropertyId("gantt" + key),
-	);
+	const writable = [
+		"Start",
+		"End",
+		"Progress",
+		"DependencyFS",
+		"DependencySS",
+		"DependencyFF",
+		"DependencySF",
+		"Parent",
+		"Order",
+	].map((key) => r.getPropertyId("gantt" + key));
 	const conflict = enabled && protectedIds.some((id) => writable.includes(id));
 	const baseline = fields.baselineStart && fields.baselineEnd;
 	const plan = r.getPropertyId("ganttStart") && r.getPropertyId("ganttEnd");
@@ -85,6 +94,10 @@ export interface GanttOptions {
 	dependsOnSS: BasesPropertyId | null;
 	dependsOnFF: BasesPropertyId | null;
 	dependsOnSF: BasesPropertyId | null;
+	/** Mapped relation types, in FS, SS, FF, SF order. */
+	linkTypes: readonly DependencyType[];
+	/** Mapped to a note property that no other relation type uses. */
+	editableLinkTypes: readonly DependencyType[];
 	mixedDependencies: boolean;
 	scale: GanttScale;
 	showNonWorkingDays: boolean;
@@ -161,13 +174,48 @@ export function editableScheduleFields(
 	return fields;
 }
 
+export const DEPENDENCY_TYPES = [
+	"FS",
+	"SS",
+	"FF",
+	"SF",
+] as const satisfies readonly DependencyType[];
+
+export function relationProperty(
+	options: Pick<GanttOptions, "dependsOn" | "dependsOnSS" | "dependsOnFF" | "dependsOnSF">,
+	type: DependencyType,
+): BasesPropertyId | null {
+	return {
+		FS: options.dependsOn,
+		SS: options.dependsOnSS,
+		FF: options.dependsOnFF,
+		SF: options.dependsOnSF,
+	}[type];
+}
+
 export function readGanttOptions(config: BasesViewConfig): GanttOptions {
 	const r = new ViewConfigReader(config);
 	const tracking = readTracking(r);
 	const dependsOnSS = r.getPropertyId("ganttDependencySS");
 	const dependsOnFF = r.getPropertyId("ganttDependencyFF");
 	const dependsOnSF = r.getPropertyId("ganttDependencySF");
+	const links = {
+		dependsOn: r.getPropertyId("ganttDependencyFS"),
+		dependsOnSS,
+		dependsOnFF,
+		dependsOnSF,
+	};
+	const linkTypes = DEPENDENCY_TYPES.filter((type) => relationProperty(links, type));
+	// A property shared by two types cannot tell which relation a stored link means.
+	const editableLinkTypes = linkTypes.filter((type) => {
+		const id = relationProperty(links, type);
+		return (
+			id?.startsWith("note.") &&
+			linkTypes.every((other) => other === type || relationProperty(links, other) !== id)
+		);
+	});
 	const mixedDependencies = Boolean(dependsOnSS || dependsOnFF || dependsOnSF);
+	const readOnly = tracking.conflict || r.getBoolean("ganttReadOnly", true);
 	return {
 		tracking,
 		start: r.getPropertyId("ganttStart"),
@@ -177,11 +225,10 @@ export function readGanttOptions(config: BasesViewConfig): GanttOptions {
 		order: r.getPropertyId("ganttOrder"),
 		progress: r.getPropertyId("ganttProgress"),
 		colorBy: r.getPropertyId("ganttColorBy"),
-		dependsOnSS,
-		dependsOnFF,
-		dependsOnSF,
+		...links,
+		linkTypes,
+		editableLinkTypes,
 		mixedDependencies,
-		dependsOn: r.getPropertyId("ganttDependencyFS"),
 		scale: r.getEnum("ganttScale", GANTT_SCALES, "month"),
 		showNonWorkingDays: r.getBoolean("ganttShowNonWorkingDays", true),
 		workingWeekdays: r.getString("ganttWorkingWeekdays", "1,2,3,4,5"),
@@ -199,12 +246,14 @@ export function readGanttOptions(config: BasesViewConfig): GanttOptions {
 		showTooltip: r.getBoolean("ganttShowTooltip", true),
 		criticalPath: r.getBoolean("ganttCriticalPath", false),
 		rowHeight: Math.max(28, Math.min(80, r.getNumber("ganttRowHeight", 40))),
-		readOnly: tracking.conflict || r.getBoolean("ganttReadOnly", true),
+		readOnly,
 		allowMove: r.getBoolean("ganttAllowMove", true),
 		allowResize: r.getBoolean("ganttAllowResize", true),
 		allowProgress: r.getBoolean("ganttAllowProgress", !tracking.enabled),
-		allowLinkCreate: !mixedDependencies && r.getBoolean("ganttAllowLinkCreate", true),
-		allowLinkDelete: !mixedDependencies && r.getBoolean("ganttAllowLinkDelete", true),
+		allowLinkCreate:
+			!readOnly && editableLinkTypes.length > 0 && r.getBoolean("ganttAllowLinkCreate", true),
+		allowLinkDelete:
+			!readOnly && editableLinkTypes.length > 0 && r.getBoolean("ganttAllowLinkDelete", true),
 		allowReorder: r.getBoolean("ganttAllowReorder", true),
 		allowTaskCreate: r.getBoolean("ganttAllowTaskCreate", true),
 		dependencyShift: mixedDependencies
@@ -245,9 +294,9 @@ export function getGanttViewOptions(config: BasesViewConfig): BasesAllOptions[] 
 				property("ganttProgress", "Progress"),
 				property("ganttColorBy", "Color by"),
 				property("ganttDependencyFS", "Depends on"),
-				property("ganttDependencySS", "Start to start (read only)"),
-				property("ganttDependencyFF", "Finish to finish (read only)"),
-				property("ganttDependencySF", "Start to finish (read only)"),
+				property("ganttDependencySS", "Start to start"),
+				property("ganttDependencyFF", "Finish to finish"),
+				property("ganttDependencySF", "Start to finish"),
 			],
 		},
 		{

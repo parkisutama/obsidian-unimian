@@ -26,6 +26,7 @@ import {
 	NumberValue,
 	notices,
 	StringValue,
+	TFile,
 	Value,
 } from "./fixtures/obsidian";
 
@@ -50,6 +51,7 @@ function mount(
 	entryValues: Record<string, Value | null> = {},
 	propertyTypes: Record<string, string> = {},
 	extraEntries: Array<{ path: string; values: Record<string, Value | null> }> = [],
+	frontmatterByPath: Record<string, Record<string, unknown>> = {},
 ): Harness {
 	const host = document.createElement("div");
 	document.body.appendChild(host);
@@ -88,13 +90,11 @@ function mount(
 			};
 			getValue(id: string): Value | null;
 		} = {
-			file: {
-				path,
-				basename: path.replace(/\.md$/, "").split("/").at(-1)!,
+			file: Object.assign(new TFile(path), {
 				extension: "md",
 				parent: null,
 				stat: { ctime: 1, mtime: 2 },
-			},
+			}),
 			getValue: () => null,
 		};
 		entry.getValue = (id: string) =>
@@ -110,11 +110,32 @@ function mount(
 	const openLinkText = vi.fn().mockResolvedValue(undefined);
 	const app = {
 		metadataCache: {
-			getFirstLinkpathDest: (target: string) =>
-				entries.find((item) => item.file.path === target || item.file.path === `${target}.md`)
-					?.file ?? null,
+			getFirstLinkpathDest: (target: string, sourcePath = "") => {
+				const raw = target.replace(/^\[\[|\]\]$/g, "").split("|")[0]!;
+				const withExtension = raw.endsWith(".md") ? raw : `${raw}.md`;
+				const folder = sourcePath.includes("/")
+					? sourcePath.slice(0, sourcePath.lastIndexOf("/") + 1)
+					: "";
+				const relative = raw.startsWith("/") ? raw.slice(1) : `${folder}${withExtension}`;
+				return (
+					entries.find(
+						(item) =>
+							item.file.path === raw ||
+							item.file.path === withExtension ||
+							item.file.path === relative,
+					)?.file ?? null
+				);
+			},
+			getFileCache: (file: { path: string }) =>
+				frontmatterByPath[file.path] ? { frontmatter: frontmatterByPath[file.path] } : null,
 		},
-		vault: { getAbstractFileByPath: () => null },
+		vault: {
+			getAbstractFileByPath: (path: string) =>
+				entries.find((item) => item.file.path === path)?.file ?? null,
+		},
+		fileManager: {
+			generateMarkdownLink: (file: { basename: string }) => `[[${file.basename}]]`,
+		},
 		workspace: { openLinkText },
 		metadataTypeManager: {
 			properties: Object.fromEntries(
@@ -178,6 +199,702 @@ afterEach(() => {
 });
 
 describe("Gantt skeleton (GBETA-004)", () => {
+	it("saves FS without a menu in an FS-only view and refuses another type", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{ ganttDependencyFS: "note.depends", ganttReadOnly: false },
+			{ dependency },
+			{},
+			{},
+			[{ path: "B.md", values: { "note.start": new DateValue("2026-01-02") } }],
+		);
+		const pair = { predecessorId: "A.md", successorId: "B.md", type: "FS" };
+		const create = lastProps(harness).onDependencyCreate as (value: typeof pair) => boolean;
+		expect(create(pair)).toBe(false);
+		await flush();
+		expect(dependency.setDependencies.mock.calls).toEqual([["B.md", "note.depends", ["[[A]]"]]]);
+		expect(create({ ...pair, type: "SS" })).toBe(false);
+		expect(harness.host.querySelector(".unimian-gantt-link-menu")).toBeNull();
+		expect(notices.at(-1)).toContain("FS");
+		harness.view.onunload();
+	});
+
+	it("queues a second link while the first write and its refresh are still pending", async () => {
+		let finish!: (result: { ok: true }) => void;
+		const dependency = {
+			setDependencies: vi
+				.fn()
+				.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+				.mockResolvedValue({ ok: true }),
+		};
+		const harness = mount(
+			{ ganttDependencyFS: "note.depends", ganttReadOnly: false },
+			{ dependency },
+			{},
+			{},
+			[
+				{ path: "B.md", values: { "note.start": new DateValue("2026-01-02") } },
+				{ path: "C.md", values: { "note.start": new DateValue("2026-01-03") } },
+			],
+		);
+		const create = lastProps(harness).onDependencyCreate as (value: object) => boolean;
+		create({ predecessorId: "A.md", successorId: "B.md", type: "FS" });
+		await flush();
+		harness.refreshData();
+		harness.view.onDataUpdated();
+		const before = notices.length;
+		create({ predecessorId: "C.md", successorId: "B.md", type: "FS" });
+		finish({ ok: true });
+		await flush();
+		expect(dependency.setDependencies.mock.calls.map(([, , value]) => value)).toEqual([
+			["[[A]]"],
+			["[[A]]", "[[C]]"],
+		]);
+		expect(notices).toHaveLength(before);
+		harness.view.onunload();
+	});
+
+	it("saves the only mapped non-FS type through changeLink without opening a menu", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{ ganttDependencySS: "note.depends_ss", ganttReadOnly: false },
+			{ dependency },
+			{},
+			{},
+			[{ path: "B.md", values: { "note.start": new DateValue("2026-01-02") } }],
+		);
+		const props = lastProps(harness);
+		const pair = { predecessorId: "A.md", successorId: "B.md", type: "SS" };
+		expect((props.onDependencyCreate as (value: typeof pair) => boolean)(pair)).toBe(false);
+		await flush();
+		expect(dependency.setDependencies).toHaveBeenCalledWith("B.md", "note.depends_ss", ["[[A]]"]);
+		expect(harness.host.querySelector(".unimian-gantt-link-menu")).toBeNull();
+		expect(
+			(props.onDependencyCreate as (value: typeof pair) => boolean)({ ...pair, type: "FF" }),
+		).toBe(false);
+		expect(notices.at(-1)).toContain("SS");
+		harness.view.onunload();
+	});
+
+	it("opens all relation choices for a multi-type create and preselects only a writable implied type", () => {
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency: { setDependencies: vi.fn().mockResolvedValue({ ok: true }) } },
+		);
+		const props = lastProps(harness);
+		expect(
+			(
+				props.onDependencyCreate as (value: {
+					predecessorId: string;
+					successorId: string;
+					type: "SS";
+				}) => boolean
+			)({ predecessorId: "A.md", successorId: "B.md", type: "SS" }),
+		).toBe(false);
+		const menu = harness.host.querySelector(".unimian-gantt-link-menu")!;
+		expect(
+			[...menu.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map(
+				(radio) => radio.value,
+			),
+		).toEqual(["FS", "SS", "FF", "SF"]);
+		expect(menu.textContent).toContain("starts after the predecessor starts");
+		expect(menu.querySelector("h2")?.textContent).toMatch(/^A → B/);
+		expect(menu.textContent).toContain("note.depends_ss");
+		expect(menu.querySelector<HTMLInputElement>('input[value="SS"]')?.checked).toBe(true);
+		harness.view.onunload();
+	});
+
+	it("disables formula and shared relation choices with an explanation", () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.shared",
+				ganttDependencyFF: "note.shared",
+				ganttDependencySF: "formula.depends_sf",
+				ganttReadOnly: false,
+			},
+			{ dependency },
+		);
+		(
+			lastProps(harness).onDependencyCreate as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "SS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		const menu = harness.host.querySelector(".unimian-gantt-link-menu")!;
+		expect(menu.querySelector<HTMLInputElement>('input[value="SS"]')?.disabled).toBe(true);
+		expect(menu.querySelector<HTMLInputElement>('input[value="FF"]')?.disabled).toBe(true);
+		expect(menu.querySelector<HTMLInputElement>('input[value="SF"]')?.disabled).toBe(true);
+		expect(
+			[...menu.querySelectorAll<HTMLInputElement>('input[type="radio"]')].some(
+				(radio) => radio.checked,
+			),
+		).toBe(false);
+		expect(menu.textContent).toContain("This property cannot be written.");
+		expect(menu.textContent).toContain("Another relation type uses the same property.");
+		expect(menu.querySelector<HTMLButtonElement>(".unimian-gantt-link-menu__save")?.disabled).toBe(
+			true,
+		);
+		harness.view.onunload();
+		expect(dependency.setDependencies).not.toHaveBeenCalled();
+	});
+
+	it("disables unmapped relation choices with a reason", () => {
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency: { setDependencies: vi.fn().mockResolvedValue({ ok: true }) } },
+		);
+		(
+			lastProps(harness).onDependencyCreate as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "SS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		const menu = harness.host.querySelector(".unimian-gantt-link-menu")!;
+		expect(menu.querySelector<HTMLInputElement>('input[value="FF"]')?.disabled).toBe(true);
+		expect(menu.textContent).toContain("No property is mapped for this type");
+		harness.view.onunload();
+	});
+
+	it("removes a single multi-view arrow relation directly, using stored relation types", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency },
+			{},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.depends_ss": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const props = lastProps(harness);
+		expect(
+			(
+				props.onDependencyDelete as (value: {
+					predecessorId: string;
+					successorId: string;
+					type: "FS";
+				}) => boolean
+			)({ predecessorId: "A.md", successorId: "B.md", type: "FS" }),
+		).toBe(false);
+		await flush();
+		expect(dependency.setDependencies).toHaveBeenCalledWith("B.md", "note.depends_ss", "");
+		expect(harness.host.querySelector(".unimian-gantt-link-menu")).toBeNull();
+		harness.view.onunload();
+	});
+
+	it("offers only existing multi-relations for arrow deletion without preselecting the chart type", () => {
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency: { setDependencies: vi.fn().mockResolvedValue({ ok: true }) } },
+			{},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.depends": new LinkValue("A"),
+						"note.depends_ss": new LinkValue("A"),
+					},
+				},
+			],
+		);
+		const props = lastProps(harness);
+		(
+			props.onDependencyDelete as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "FS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "FS" });
+		const menu = harness.host.querySelector(".unimian-gantt-link-menu")!;
+		expect(menu.querySelector<HTMLInputElement>('input[value="FS"]')?.checked).toBe(false);
+		expect(menu.querySelector<HTMLInputElement>('input[value="SS"]')?.checked).toBe(false);
+		expect(menu.querySelector<HTMLInputElement>('input[value="FF"]')?.disabled).toBe(true);
+		harness.view.onunload();
+	});
+
+	it("cancels relation menus on Escape and unload without writing", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency },
+		);
+		const props = lastProps(harness);
+		(
+			props.onDependencyCreate as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "SS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		harness.host
+			.querySelector(".unimian-gantt-link-menu")!
+			.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		await flush();
+		(
+			props.onDependencyCreate as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "SS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		harness.view.onunload();
+		await flush();
+		expect(dependency.setDependencies).not.toHaveBeenCalled();
+	});
+
+	it("closes a previous relation menu when another opens and cancels on outside click", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency },
+		);
+		const create = lastProps(harness).onDependencyCreate as (value: {
+			predecessorId: string;
+			successorId: string;
+			type: "SS";
+		}) => boolean;
+		create({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		const oldMenu = harness.host.querySelector(".unimian-gantt-link-menu")!;
+		create({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		expect(oldMenu.isConnected).toBe(false);
+		document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+		await flush();
+		expect(dependency.setDependencies).not.toHaveBeenCalled();
+		harness.view.onunload();
+	});
+
+	it("uses fresh read-only state after a relation menu opens", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency },
+			{},
+			{},
+			[
+				{ path: "B.md", values: { "note.start": new DateValue("2026-01-02") } },
+				{ path: "C.md", values: { "note.start": new DateValue("2026-01-03") } },
+			],
+		);
+		const props = lastProps(harness);
+		(
+			props.onDependencyCreate as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "SS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		harness.setConfig("ganttReadOnly", true);
+		harness.refreshData();
+		harness.view.onDataUpdated();
+		const save = harness.host.querySelector<HTMLButtonElement>(".unimian-gantt-link-menu__save")!;
+		const ss = harness.host.querySelector<HTMLInputElement>(
+			'.unimian-gantt-link-menu input[value="SS"]',
+		)!;
+		ss.checked = true;
+		ss.dispatchEvent(new Event("change", { bubbles: true }));
+		save.click();
+		await flush();
+		expect(dependency.setDependencies).not.toHaveBeenCalled();
+		expect(notices.at(-1)).toContain("does not allow");
+		harness.view.onunload();
+	});
+
+	it("refuses a selected relation when refresh removes its successor or mapping", async () => {
+		for (const stale of ["successor", "mapping"] as const) {
+			const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+			const harness = mount(
+				{
+					ganttDependencyFS: "note.depends",
+					ganttDependencySS: "note.depends_ss",
+					ganttReadOnly: false,
+				},
+				{ dependency },
+				{},
+				{},
+				[{ path: "B.md", values: { "note.start": new DateValue("2026-01-02") } }],
+			);
+			(
+				lastProps(harness).onDependencyCreate as (value: {
+					predecessorId: string;
+					successorId: string;
+					type: "SS";
+				}) => boolean
+			)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+			if (stale === "successor") harness.filterEntries(["A.md"]);
+			else harness.setConfig("ganttDependencySS", null);
+			harness.refreshData();
+			harness.view.onDataUpdated();
+			const ss = harness.host.querySelector<HTMLInputElement>(
+				'.unimian-gantt-link-menu input[value="SS"]',
+			)!;
+			ss.checked = true;
+			ss.dispatchEvent(new Event("change", { bubbles: true }));
+			harness.host.querySelector<HTMLButtonElement>(".unimian-gantt-link-menu__save")!.click();
+			await flush();
+			expect(dependency.setDependencies).not.toHaveBeenCalled();
+			harness.view.onunload();
+		}
+	});
+
+	it("writes only the selected successor relation property and no dates", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const date = { updateRange: vi.fn(), updateExactDate: vi.fn() };
+		const harness = mount(
+			{
+				ganttStart: "note.start",
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency, date },
+			{},
+			{},
+			[{ path: "B.md", values: { "note.start": new DateValue("2026-01-02") } }],
+		);
+		const props = lastProps(harness);
+		(
+			props.onDependencyCreate as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "SS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		const ss = harness.host.querySelector<HTMLInputElement>(
+			'.unimian-gantt-link-menu input[value="SS"]',
+		)!;
+		ss.checked = true;
+		ss.dispatchEvent(new Event("change", { bubbles: true }));
+		harness.host.querySelector<HTMLButtonElement>(".unimian-gantt-link-menu__save")!.click();
+		await flush();
+		expect(dependency.setDependencies).toHaveBeenCalledTimes(1);
+		expect(dependency.setDependencies).toHaveBeenCalledWith("B.md", "note.depends_ss", ["[[A]]"]);
+		expect(date.updateRange).not.toHaveBeenCalled();
+		harness.view.onunload();
+	});
+
+	it("preserves aliases and unresolved sibling links from frontmatter when removing one relation", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency },
+			{},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.depends_ss": new StringValue(
+							"[[A|Alpha]], [[Missing|Unresolved]], [[Sibling|Other label]]",
+						),
+					},
+				},
+				{ path: "Sibling.md", values: { "note.start": new DateValue("2026-01-03") } },
+			],
+			{
+				"B.md": {
+					depends_ss: "[[A|Alpha]], [[Missing|Unresolved]], [[Sibling|Other label]]",
+				},
+			},
+		);
+		const props = lastProps(harness);
+		(
+			props.onDependencyDelete as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "SS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		await flush();
+		expect(dependency.setDependencies).toHaveBeenCalledWith(
+			"B.md",
+			"note.depends_ss",
+			"[[Missing|Unresolved]], [[Sibling|Other label]]",
+		);
+		harness.view.onunload();
+	});
+
+	it("preserves relation order and list storage from frontmatter", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{ ganttDependencySS: "note.depends_ss", ganttReadOnly: false },
+			{ dependency },
+			{},
+			{},
+			[
+				{
+					path: "B.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.depends_ss": new StringValue("[[A|Alpha]], [[C|Charlie]]"),
+					},
+				},
+			],
+			{ "B.md": { depends_ss: ["[[A|Alpha]]", "[[C|Charlie]]"] } },
+		);
+		(
+			lastProps(harness).onDependencyDelete as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "SS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		await flush();
+		expect(dependency.setDependencies).toHaveBeenCalledWith("B.md", "note.depends_ss", [
+			"[[C|Charlie]]",
+		]);
+		harness.view.onunload();
+	});
+
+	it("uses present null and empty frontmatter values instead of normalized Bases links", async () => {
+		const write = async (stored: null | "", expected: unknown, propertyType?: string) => {
+			const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+			const harness = mount(
+				{ ganttDependencySS: "note.depends_ss", ganttReadOnly: false },
+				{ dependency },
+				{},
+				propertyType ? { depends_ss: propertyType } : {},
+				[
+					{
+						path: "B.md",
+						values: {
+							"note.start": new DateValue("2026-01-02"),
+							"note.depends_ss": new LinkValue("Unrelated"),
+						},
+					},
+				],
+				{ "B.md": { depends_ss: stored } },
+			);
+			(
+				lastProps(harness).onDependencyCreate as (value: {
+					predecessorId: string;
+					successorId: string;
+					type: "SS";
+				}) => boolean
+			)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+			await flush();
+			expect(dependency.setDependencies).toHaveBeenCalledWith("B.md", "note.depends_ss", expected);
+			harness.view.onunload();
+		};
+		await write(null, ["[[A]]"]);
+		await write("", "[[A]]", "text");
+	});
+
+	it("resolves identical relation text relative to each successor note", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{ ganttDependencySS: "note.depends_ss", ganttReadOnly: false },
+			{ dependency },
+			{},
+			{},
+			[
+				{
+					path: "Folder1/Successor.md",
+					values: {
+						"note.start": new DateValue("2026-01-02"),
+						"note.depends_ss": new LinkValue("same"),
+					},
+				},
+				{
+					path: "Folder2/Successor.md",
+					values: {
+						"note.start": new DateValue("2026-01-03"),
+						"note.depends_ss": new LinkValue("same"),
+					},
+				},
+				{ path: "Folder1/same.md", values: { "note.start": new DateValue("2026-01-01") } },
+				{ path: "Folder2/same.md", values: { "note.start": new DateValue("2026-01-01") } },
+			],
+			{
+				"Folder1/Successor.md": { depends_ss: "[[same]]" },
+				"Folder2/Successor.md": { depends_ss: "[[same]]" },
+			},
+		);
+		const remove = lastProps(harness).onDependencyDelete as (value: {
+			predecessorId: string;
+			successorId: string;
+			type: "SS";
+		}) => boolean;
+		remove({
+			predecessorId: "Folder1/same.md",
+			successorId: "Folder1/Successor.md",
+			type: "SS",
+		});
+		remove({
+			predecessorId: "Folder2/same.md",
+			successorId: "Folder2/Successor.md",
+			type: "SS",
+		});
+		await flush();
+		expect(dependency.setDependencies.mock.calls.map(([path]) => path)).toEqual([
+			"Folder1/Successor.md",
+			"Folder2/Successor.md",
+		]);
+		harness.view.onunload();
+	});
+
+	it("keeps mixed FS writes ordered after a typed relation before Bases echoes", async () => {
+		const dependency = { setDependencies: vi.fn().mockResolvedValue({ ok: true }) };
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency },
+			{},
+			{},
+			[
+				{ path: "B.md", values: { "note.start": new DateValue("2026-01-02") } },
+				{ path: "C.md", values: { "note.start": new DateValue("2026-01-03") } },
+			],
+		);
+		const create = lastProps(harness).onDependencyCreate as (value: {
+			predecessorId: string;
+			successorId: string;
+			type: "FS" | "SS";
+		}) => boolean;
+		create({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		const ss = harness.host.querySelector<HTMLInputElement>(
+			'.unimian-gantt-link-menu input[value="SS"]',
+		)!;
+		ss.checked = true;
+		ss.dispatchEvent(new Event("change", { bubbles: true }));
+		harness.host.querySelector<HTMLButtonElement>(".unimian-gantt-link-menu__save")!.click();
+		await flush();
+		create({ predecessorId: "A.md", successorId: "B.md", type: "FS" });
+		const fs = harness.host.querySelector<HTMLInputElement>(
+			'.unimian-gantt-link-menu input[value="FS"]',
+		)!;
+		fs.checked = true;
+		fs.dispatchEvent(new Event("change", { bubbles: true }));
+		harness.host.querySelector<HTMLButtonElement>(".unimian-gantt-link-menu__save")!.click();
+		await flush();
+		create({ predecessorId: "C.md", successorId: "B.md", type: "FS" });
+		const nextFs = harness.host.querySelector<HTMLInputElement>(
+			'.unimian-gantt-link-menu input[value="FS"]',
+		)!;
+		nextFs.checked = true;
+		nextFs.dispatchEvent(new Event("change", { bubbles: true }));
+		harness.host.querySelector<HTMLButtonElement>(".unimian-gantt-link-menu__save")!.click();
+		await flush();
+		expect(dependency.setDependencies.mock.calls.map(([, property]) => property)).toEqual([
+			"note.depends_ss",
+			"note.depends",
+			"note.depends",
+		]);
+		expect(dependency.setDependencies.mock.calls[2]?.[2]).toEqual(["[[A]]", "[[C]]"]);
+		harness.view.onunload();
+	});
+
+	it("places the relation menu at the last pointer position in the chart window", () => {
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency: { setDependencies: vi.fn().mockResolvedValue({ ok: true }) } },
+		);
+		const chart = harness.host.querySelector(".unimian-gantt-chart")!;
+		Object.defineProperties(harness.host, {
+			clientWidth: { configurable: true, value: 500 },
+			clientHeight: { configurable: true, value: 500 },
+		});
+		vi.spyOn(harness.host, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 500));
+		chart.dispatchEvent(new MouseEvent("pointermove", { clientX: 123, clientY: 89 }));
+		(
+			lastProps(harness).onDependencyCreate as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "SS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		const menu = harness.host.querySelector<HTMLElement>(".unimian-gantt-link-menu")!;
+		expect(menu.style.left).toBe("123px");
+		expect(menu.style.top).toBe("89px");
+		harness.view.onunload();
+	});
+
+	it("anchors a relation menu to the successor bar when no pointer position exists", () => {
+		const harness = mount(
+			{
+				ganttDependencyFS: "note.depends",
+				ganttDependencySS: "note.depends_ss",
+				ganttReadOnly: false,
+			},
+			{ dependency: { setDependencies: vi.fn().mockResolvedValue({ ok: true }) } },
+		);
+		Object.defineProperties(harness.host, {
+			clientWidth: { configurable: true, value: 500 },
+			clientHeight: { configurable: true, value: 500 },
+		});
+		vi.spyOn(harness.host, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 500));
+		const chart = harness.host.querySelector(".unimian-gantt-chart")!;
+		const bar = document.createElement("div");
+		bar.className = "gantt-task-bar";
+		bar.dataset.taskId = "B.md";
+		vi.spyOn(bar, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 120, 80, 20));
+		chart.append(bar);
+		(
+			lastProps(harness).onDependencyCreate as (value: {
+				predecessorId: string;
+				successorId: string;
+				type: "SS";
+			}) => boolean
+		)({ predecessorId: "A.md", successorId: "B.md", type: "SS" });
+		const menu = harness.host.querySelector<HTMLElement>(".unimian-gantt-link-menu")!;
+		expect(menu.style.left).toBe("240px");
+		expect(menu.style.top).toBe("130px");
+		const { relations } = harness.view as unknown as { relations: { pointer: unknown } };
+		harness.view.onunload();
+		chart.dispatchEvent(new MouseEvent("pointermove", { clientX: 99, clientY: 99 }));
+		expect(relations.pointer).toBeNull();
+	});
+
 	it("calculates critical path only while enabled and toggles its class without disturbing dependency classes", () => {
 		const analyze = vi.spyOn(criticalPath, "analyzeCriticalPath");
 		const coverage = vi.spyOn(linkCoverage, "buildLinkCoverage");
@@ -539,7 +1256,7 @@ describe("Gantt skeleton (GBETA-004)", () => {
 		harness.view.onunload();
 	});
 
-	it("keeps FS editing while mixed SS, FF and SF links remain read-only", () => {
+	it("enables mapped relation edits in mixed views while preserving FS-only permissions", () => {
 		const dependency = { setDependencies: vi.fn() };
 		const fs = mount({ ganttReadOnly: false, ganttDependencyFS: "note.fs" }, { dependency });
 		expect(lastProps(fs)).toMatchObject({ allowLinkCreate: true, allowLinkDelete: true });
@@ -554,7 +1271,7 @@ describe("Gantt skeleton (GBETA-004)", () => {
 			},
 			{ dependency },
 		);
-		expect(lastProps(mixed)).toMatchObject({ allowLinkCreate: false, allowLinkDelete: false });
+		expect(lastProps(mixed)).toMatchObject({ allowLinkCreate: true, allowLinkDelete: true });
 		mixed.view.onunload();
 	});
 

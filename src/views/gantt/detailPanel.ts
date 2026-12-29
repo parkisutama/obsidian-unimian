@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
-import type { GanttDetailRenderProps, Task, TaskDependency } from "@jaeungkim/gantt-chart";
+import type {
+	DependencyType,
+	GanttDetailRenderProps,
+	Task,
+	TaskDependency,
+} from "@jaeungkim/gantt-chart";
 import { type ComponentChild, h } from "preact";
 import type { NormalizedValue } from "../../core/entries/NormalizedValue";
 import { type GanttPropertyDateType, readGanttDate, writeGanttDate } from "../../core/gantt/dates";
@@ -51,7 +56,8 @@ export interface GanttDetailPanelOptions {
 	dependencyInfo?: (taskId: string) => GanttDependencyInfo;
 	taskName?: (taskId: string) => string | null;
 	canEditEnd: boolean;
-	canEditDependencies: boolean;
+	/** Relation types the user may remove; empty when links are read-only. */
+	removableLinkTypes: readonly DependencyType[];
 	canEditProgress: boolean;
 	canEditStart: boolean;
 	dependsOnProperty: string | null;
@@ -66,7 +72,7 @@ export interface GanttDetailPanelOptions {
 		boundary: "start" | "end",
 		type: GanttPropertyDateType,
 	) => void;
-	onRemoveDependency: (taskId: string, dependency: TaskDependency) => boolean;
+	onRemoveDependency: (taskId: string, dependency: TaskDependency) => void;
 	progressProperty: string | null;
 }
 
@@ -344,18 +350,13 @@ export function renderGanttDetail(
 				? renderDependencySection({
 						task: options.dependsOnProperty ? task : { ...task, dependencies: [] },
 						info,
-						editable: options.canEditDependencies,
+						removableTypes: options.removableLinkTypes,
 						open: options.openSections.has("dependencies"),
 						onToggle: toggleSection("dependencies"),
 						text,
 						taskName: options.taskName,
 						onOpenNote: options.onOpenNote,
-						onRemove: (dependency) => {
-							if (options.onRemoveDependency(task.id, dependency))
-								props.update({
-									dependencies: (task.dependencies ?? []).filter((item) => item !== dependency),
-								});
-						},
+						onRemove: (dependency) => options.onRemoveDependency(task.id, dependency),
 					})
 				: null,
 			h(

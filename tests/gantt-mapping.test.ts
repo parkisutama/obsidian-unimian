@@ -217,12 +217,58 @@ describe("Bases to Gantt task mapping (GBETA-008)", () => {
 		expect(schema).toContain('"key":"ganttDependencyFS","displayName":"Depends on"');
 	});
 
-	it("labels additional dependency types as read only", () => {
+	it("labels all mapped dependency types for relation editing", () => {
 		const schema = JSON.stringify(getGanttViewOptions({} as never));
-		expect(schema).toContain("Start to start (read only)");
-		expect(schema).toContain("Finish to finish (read only)");
-		expect(schema).toContain("Start to finish (read only)");
+		expect(schema).toContain('"key":"ganttDependencySS","displayName":"Start to start"');
+		expect(schema).toContain('"key":"ganttDependencyFF","displayName":"Finish to finish"');
+		expect(schema).toContain('"key":"ganttDependencySF","displayName":"Start to finish"');
 		expect(schema).not.toContain("display only");
+	});
+
+	it("lists mapped relation types in order and excludes formula or shared properties from editing", () => {
+		expect(
+			options({
+				ganttDependencyFS: "note.fs",
+				ganttDependencySS: "note.ss",
+				ganttDependencyFF: "formula.ff",
+				ganttDependencySF: "note.fs",
+				ganttReadOnly: false,
+			}),
+		).toMatchObject({
+			linkTypes: ["FS", "SS", "FF", "SF"],
+			editableLinkTypes: ["SS"],
+		});
+	});
+
+	it("respects create and delete link permissions separately", () => {
+		expect(
+			options({
+				ganttDependencyFS: "note.fs",
+				ganttDependencySS: "note.ss",
+				ganttReadOnly: false,
+				ganttAllowLinkCreate: false,
+				ganttAllowLinkDelete: true,
+			}),
+		).toMatchObject({ allowLinkCreate: false, allowLinkDelete: true });
+		expect(
+			options({
+				ganttDependencySS: "note.ss",
+				ganttReadOnly: true,
+				ganttAllowLinkCreate: true,
+				ganttAllowLinkDelete: true,
+			}),
+		).toMatchObject({ allowLinkCreate: false, allowLinkDelete: false });
+	});
+
+	it("flags SS, FF, and SF tracking-property collisions", () => {
+		for (const key of ["ganttDependencySS", "ganttDependencyFF", "ganttDependencySF"])
+			expect(
+				options({
+					ganttTracking: true,
+					ganttBaselineStart: "note.shared",
+					[key]: "note.shared",
+				}).tracking.conflict,
+			).toBe(true);
 	});
 
 	it("uses basename, supplies one scale step for missing end, and lists missing-start entries", () => {
@@ -376,8 +422,19 @@ describe("Schedule tracking options", () => {
 				}),
 			);
 			expect(fields.has("actualStart")).toBe(false);
-			expect(fields.has("actualEnd")).toBe(collision !== "ganttActualEnd");
-			expect(fields.has("forecastEnd")).toBe(collision !== "ganttForecastEnd");
+			expect(fields.has("actualEnd")).toBe(
+				!["ganttActualEnd", "ganttDependencySS", "ganttDependencyFF", "ganttDependencySF"].includes(
+					collision,
+				),
+			);
+			expect(fields.has("forecastEnd")).toBe(
+				![
+					"ganttForecastEnd",
+					"ganttDependencySS",
+					"ganttDependencyFF",
+					"ganttDependencySF",
+				].includes(collision),
+			);
 		}
 		expect(JSON.stringify(getGanttViewOptions({} as never))).toContain(
 			'"key":"ganttEditActual","displayName":"Edit actual and forecast dates"',
@@ -423,18 +480,19 @@ describe("Schedule tracking options", () => {
 		expect(result.tasks[0]?.progress).toBe(45);
 	});
 
-	it("keeps additional dependency types read-only and separate from FS scheduling", () => {
+	it("keeps dependency shifts off in mixed views", () => {
 		const config = options({
 			ganttStart: "note.start",
 			ganttDependencyFS: "note.fs",
 			ganttDependencySS: "note.ss",
 			ganttDependencyFF: "note.ff",
 			ganttDependencySF: "note.sf",
+			ganttReadOnly: false,
 			ganttDependencyShift: "overlap",
 		});
 		expect(config).toMatchObject({
-			allowLinkCreate: false,
-			allowLinkDelete: false,
+			linkTypes: ["FS", "SS", "FF", "SF"],
+			editableLinkTypes: ["FS", "SS", "FF", "SF"],
 			dependencyShift: "none",
 		});
 		const result = mapSnapshotsToGanttTasks(

@@ -40,12 +40,12 @@ function mount(taskValue: Task, overrides: Partial<GanttDetailPanelOptions> = {}
 	const update = vi.fn();
 	const close = vi.fn();
 	const open = vi.fn();
-	const remove = vi.fn().mockReturnValue(true);
+	const remove = vi.fn();
 	const exactDate = vi.fn();
 	const options: GanttDetailPanelOptions = {
 		canEditStart: true,
 		canEditEnd: true,
-		canEditDependencies: true,
+		removableLinkTypes: ["FS", "SS", "FF", "SF"],
 		canEditProgress: true,
 		openSections: new Set(),
 		dependsOnProperty: "note.depends_on",
@@ -122,6 +122,13 @@ describe("Gantt dependency text", () => {
 			indonesian ? "Tidak diperiksa · di luar tampilan ini" : "Not checked · outside this view",
 		);
 		expect(text.dependencyMissing("unscheduled")).not.toBe(text.dependencySatisfied);
+	});
+
+	it("explains relation types and refusals in both languages", () => {
+		expect(scheduleText(false).linkMeaning("SS")).toBe("starts after the predecessor starts");
+		expect(scheduleText(true).linkMeaning("SF")).toBe("selesai setelah pendahulu mulai");
+		expect(scheduleText(true).linkDisabledReason("shared")).toContain("properti yang sama");
+		expect(scheduleText(true).linkError("delete-disabled")).toContain("penghapusan hubungan");
 	});
 });
 
@@ -210,7 +217,7 @@ describe("Gantt detail panel (GBETA-014)", () => {
 		expect(floating.host.querySelector(".unimian-gantt-detail__timezone")).toBeNull();
 	});
 
-	it("routes progress and dependency removal through task updates and opens the note title", () => {
+	it("routes progress through task updates, relation removal through its writer, and opens the note title", () => {
 		const h = mount(task());
 		(h.host.querySelector(".unimian-gantt-detail__title") as HTMLButtonElement).click();
 		expect(h.open).toHaveBeenCalledWith("Task.md", expect.any(MouseEvent));
@@ -222,7 +229,34 @@ describe("Gantt detail panel (GBETA-014)", () => {
 			h.host.querySelector('[aria-label="Remove dependency Before.md"]') as HTMLButtonElement
 		).click();
 		expect(h.remove).toHaveBeenCalledWith("Task.md", { targetId: "Before.md", type: "FS" });
-		expect(h.update).toHaveBeenCalledWith({ dependencies: [] });
+		expect(h.update).toHaveBeenCalledTimes(1);
+	});
+
+	it("removes exactly the listed dependency without calling the chart update path", () => {
+		const dependency = { targetId: "Hidden/Before.md", type: "SS" as const };
+		const h = mount(task({ dependencies: [dependency] }), {
+			dependencyInfo: () => info({ dependencies: [dependency] }),
+		});
+		(
+			h.host.querySelector('[aria-label="Remove dependency Hidden/Before.md"]') as HTMLButtonElement
+		).click();
+		expect(h.remove).toHaveBeenCalledWith("Task.md", dependency);
+		expect(h.update).not.toHaveBeenCalled();
+	});
+
+	it("offers no remove action for an unresolved link without a note path", () => {
+		const h = mount(task({ dependencies: [] }), {
+			dependencyInfo: () => info({ missing: [{ target: "Gone", reason: "unresolved" }] }),
+		});
+		expect(h.host.querySelector('[aria-label^="Remove dependency"]')).toBeNull();
+	});
+
+	it("offers removal only for relation types that can be written", () => {
+		const h = mount(task(), { removableLinkTypes: ["SS"] });
+		expect(
+			(h.host.querySelector('[aria-label="Remove dependency Before.md"]') as HTMLButtonElement)
+				.disabled,
+		).toBe(true);
 	});
 });
 
