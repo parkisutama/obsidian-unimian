@@ -2,11 +2,12 @@
 // Copyright (C) 2026 Parkis Utama
 
 import type { DependencyType, Task } from "@jaeungkim/gantt-chart";
-import type { GanttDependencyPolicy } from "./cascade";
 import { cycleMembers } from "./cycles";
 import { dateSpan, requiredShift } from "./dependencyRules";
 import { rollUpPhaseDates } from "./phaseRollup";
 import type { TaskFacts } from "./taskFacts";
+
+export type GanttDependencyPolicy = "none" | "overlap" | "maintain-gap";
 
 /** Boundaries only the view knows. */
 export type ViewShiftBlock = "no-start" | "no-finish" | "calculated";

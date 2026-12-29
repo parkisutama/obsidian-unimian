@@ -39,7 +39,10 @@ export class EchoGate {
 	/** A write finished (successfully or not). */
 	end(): void {
 		this.active = Math.max(0, this.active - 1);
-		if (this.active === 0) this.arm();
+		if (this.active === 0) {
+			this.openedAt = this.timers.now();
+			this.arm();
+		}
 	}
 
 	/**

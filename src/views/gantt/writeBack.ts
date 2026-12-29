@@ -7,7 +7,6 @@ import type {
 	GanttTaskMoveChange,
 	Task,
 } from "@jaeungkim/gantt-chart";
-import { applyGanttDependencyPolicy, type GanttDependencyPolicy } from "../../core/gantt/cascade";
 import { readGanttDate, writeGanttDate } from "../../core/gantt/dates";
 import { type DependencyStorage, toGanttWikiLink } from "../../core/gantt/dependencies";
 import { diffGanttTasks } from "../../core/gantt/diff";
@@ -22,15 +21,29 @@ import {
 	type GanttMutationPlanOptions,
 } from "../../core/gantt/mutationPlan";
 import { SYNTHETIC_PHASE_PREFIX } from "../../core/gantt/phases";
+import {
+	type GanttDependencyPolicy,
+	planDependencyShift,
+	type ShiftPlan,
+	type ViewShiftBlock,
+} from "../../core/gantt/shiftPlan";
+import type { TaskFacts } from "../../core/gantt/taskFacts";
 import type { GrantedMutations } from "../../platform/mutations/grants";
 import type { MutationResult } from "../../platform/mutations/types";
 import type { GanttScale } from "./options";
 import { rollUpPhaseDates } from "./phaseRollup";
 
+export interface StoredPlan {
+	start?: string;
+	end?: string;
+	links: string;
+}
+
 interface BaselineValues {
 	currentOrder?: ReadonlyMap<string, number | null | undefined>;
 	currentDependsOn?: ReadonlyMap<string, unknown>;
 	typedLinks?: GanttMutationPlanOptions["typedLinks"];
+	stored?: ReadonlyMap<string, StoredPlan>;
 }
 
 export interface GanttScheduleGuards {
@@ -57,6 +70,12 @@ export interface GanttWriteBackOptions {
 	renderTasks?(tasks: Task[]): void;
 	/** Holds Bases re-renders while writes are in flight (see EchoGate). */
 	gate?: { begin(): void; end(): void };
+	confirmShift?(plan: ShiftPlan, noteCount: number): Promise<"all" | "direct" | "cancel">;
+	readStored?(ids: readonly string[]): ReadonlyMap<string, StoredPlan>;
+	shiftContext?(): {
+		facts: ReadonlyMap<string, TaskFacts>;
+		blocked: ReadonlyMap<string, ViewShiftBlock>;
+	};
 }
 
 function failed(message: string): MutationResult {
@@ -184,6 +203,10 @@ export class GanttWriteBack {
 		string,
 		Partial<Record<"start" | "end", "date" | "datetime">>
 	>();
+	private acceptedStored = new Map<string, StoredPlan[]>();
+	private disposed = false;
+	private openConfirmationCancel: (() => void) | null = null;
+	private readonly pendingGestures = new Map<number, number>();
 
 	constructor(
 		tasks: Task[],
@@ -198,6 +221,10 @@ export class GanttWriteBack {
 
 	get tasks(): Task[] {
 		return this.baseline;
+	}
+
+	private notify(message: string): void {
+		if (!this.disposed) this.options.notice(message);
 	}
 
 	/** Id lookup for the current baseline, rebuilt only when the baseline is replaced. */
@@ -237,6 +264,17 @@ export class GanttWriteBack {
 	replaceBaseline(tasks: Task[], values: BaselineValues = {}): void {
 		this.baseline = tasks;
 		this.properties = { ...this.properties, ...values };
+		this.acceptedStored = values.stored
+			? new Map([...values.stored].map(([id, plan]) => [id, [plan]]))
+			: new Map(
+					[...this.storedFromTasks(tasks, this.properties)].map(([id, plan]) => [id, [plan]]),
+				);
+	}
+
+	dispose(): void {
+		this.disposed = true;
+		this.openConfirmationCancel?.();
+		this.openConfirmationCancel = null;
 	}
 
 	onDependencyCreate(change: GanttDependencyChange): boolean {
@@ -244,7 +282,7 @@ export class GanttWriteBack {
 			this.pendingDependencyChange = true;
 			return true;
 		}
-		this.options.notice("Gantt currently supports finish-to-start dependencies only.");
+		this.notify("Gantt currently supports finish-to-start dependencies only.");
 		return false;
 	}
 
@@ -269,7 +307,7 @@ export class GanttWriteBack {
 						: this.properties.typedLinks?.[link.type];
 				const reason = this.validateLink(link, action, mapped);
 				if (reason) {
-					this.options.notice(reason);
+					this.notify(reason);
 					return false;
 				}
 				if (!mapped) return false;
@@ -282,7 +320,7 @@ export class GanttWriteBack {
 						(this.properties.formatLink ?? toGanttWikiLink)(targetPath, link.successorId),
 				});
 				if (!edited) {
-					this.options.notice(
+					this.notify(
 						action === "add"
 							? "Could not add relation: the note already has this link."
 							: "Could not remove relation: the note no longer has this link.",
@@ -291,14 +329,12 @@ export class GanttWriteBack {
 				}
 				const capability = this.options.mutations.dependency;
 				if (!capability) {
-					this.options.notice(
-						"Could not change relation: dependency mutation capability is unavailable.",
-					);
+					this.notify("Could not change relation: dependency mutation capability is unavailable.");
 					return false;
 				}
 				const result = await capability.setDependencies(link.successorId, mapped.id, edited.value);
 				if (!result.ok) {
-					this.options.notice(`Could not change relation: ${result.message}`);
+					this.notify(`Could not change relation: ${result.message}`);
 					return false;
 				}
 				const current = new Map(mapped.current).set(link.successorId, edited.value);
@@ -308,10 +344,17 @@ export class GanttWriteBack {
 					this.properties = { ...this.properties, typedLinks };
 				}
 				this.baseline = withLink(this.baseline, link, action);
-				this.options.renderTasks?.(this.baseline);
+				const accepted = this.acceptedStored.get(link.successorId);
+				const linkedTask = this.baselineById().get(link.successorId);
+				if (accepted && linkedTask)
+					this.rememberAccepted(link.successorId, {
+						...accepted[accepted.length - 1]!,
+						links: this.linksFor(linkedTask),
+					});
+				if (!this.disposed) this.options.renderTasks?.(this.baseline);
 				return true;
 			} catch (error) {
-				this.options.notice(
+				this.notify(
 					`Could not change relation: ${error instanceof Error ? error.message : String(error)}`,
 				);
 				return false;
@@ -360,15 +403,15 @@ export class GanttWriteBack {
 
 	onTaskMove(change: GanttTaskMoveChange): boolean {
 		if (change.toParentId?.startsWith(SYNTHETIC_PHASE_PREFIX)) {
-			this.options.notice("Tasks cannot be moved into a synthetic Base group.");
+			this.notify("Tasks cannot be moved into a synthetic Base group.");
 			return false;
 		}
 		if (change.fromParentId === change.toParentId && !this.properties.order) {
-			this.options.notice("Configure an Order property before reordering rows.");
+			this.notify("Configure an Order property before reordering rows.");
 			return false;
 		}
 		if (change.fromParentId !== change.toParentId && !this.properties.parent) {
-			this.options.notice("Configure a Parent property before moving tasks between phases.");
+			this.notify("Configure a Parent property before moving tasks between phases.");
 			return false;
 		}
 		return true;
@@ -376,7 +419,7 @@ export class GanttWriteBack {
 
 	async onTaskCreate(draft: GanttTaskDraft): Promise<void> {
 		if (!this.options.createTask) {
-			this.options.notice("Task creation is not available.");
+			this.notify("Task creation is not available.");
 			return;
 		}
 		const type = this.properties.end?.type ?? null;
@@ -384,13 +427,13 @@ export class GanttWriteBack {
 			type &&
 			hasReversedRange({ ...draft, id: "", name: "", parentId: null, sequence: "" }, type)
 		) {
-			this.options.notice("End must not be earlier than start.");
+			this.notify("End must not be earlier than start.");
 			return;
 		}
 		try {
 			await this.options.createTask(draft);
 		} catch (error) {
-			this.options.notice(
+			this.notify(
 				`Could not create Gantt note: ${error instanceof Error ? error.message : String(error)}`,
 			);
 		}
@@ -422,16 +465,16 @@ export class GanttWriteBack {
 				(value) => value.length !== 10 || readGanttDate(value, "date", "start") !== value,
 			)
 		) {
-			this.options.notice("Cannot write this actual date range.");
+			this.notify("Cannot write this actual date range.");
 			return Promise.resolve();
 		}
 		this.options.gate?.begin();
 		const job = this.queue
 			.then(async () => {
 				const result = await dates.updateRange(path, startKey, start, endKey, end);
-				if (!result.ok) this.options.notice(result.message);
+				if (!result.ok) this.notify(result.message);
 			})
-			.catch(() => this.options.notice("Could not save actual dates."))
+			.catch(() => this.notify("Could not save actual dates."))
 			.finally(() => this.options.gate?.end());
 		this.queue = job;
 		return job;
@@ -492,6 +535,7 @@ export class GanttWriteBack {
 	 */
 	onTasksChange(nextTasks: Task[]): Promise<void> {
 		const epoch = this.epoch;
+		this.pendingGestures.set(epoch, (this.pendingGestures.get(epoch) ?? 0) + 1);
 		const allowDependencyChange = this.pendingDependencyChange;
 		this.pendingDependencyChange = false;
 		const exactDateTypes = new Map(this.pendingExactDateTypes);
@@ -540,8 +584,14 @@ export class GanttWriteBack {
 					: undefined,
 			)
 			.finally(() => this.options.gate?.end());
-		this.queue = job.catch(() => undefined);
-		return job;
+		const tracked = job.finally(() => {
+			const pending = (this.pendingGestures.get(epoch) ?? 1) - 1;
+			if (pending <= 0) {
+				this.pendingGestures.delete(epoch);
+			} else this.pendingGestures.set(epoch, pending);
+		});
+		this.queue = tracked.catch(() => undefined);
+		return tracked;
 	}
 
 	private async apply(
@@ -611,40 +661,46 @@ export class GanttWriteBack {
 		});
 		if (reversed) {
 			this.epoch += 1;
-			this.options.revertTasks(previous);
-			this.options.notice(`Could not save ${reversed.name}: end must not be earlier than start.`);
+			if (!this.disposed) this.options.revertTasks(previous);
+			this.notify(`Could not save ${reversed.name}: end must not be earlier than start.`);
 			return;
 		}
-		const cascadeBefore = rollUpPhaseDates(
-			nextTasks.map((task) => {
-				const baseline = previousById.get(task.id);
-				return baseline
-					? { ...task, startDate: baseline.startDate, endDate: baseline.endDate }
-					: task;
-			}),
+		const shiftContext = this.options.shiftContext?.();
+		const blocked = new Map(shiftContext?.blocked ?? []);
+		for (const id of fixedStart) if (!blocked.has(id)) blocked.set(id, "no-start");
+		const plan = planDependencyShift({
+			before: previous,
+			after: nextTasks,
+			policy: this.dependencyPolicy,
+			facts: shiftContext?.facts ?? new Map(),
 			phaseIds,
-			fixedStart,
-		);
-		const scheduledTasks = applyGanttDependencyPolicy(
-			cascadeBefore,
-			nextTasks,
-			this.dependencyPolicy,
-			fixedStart,
-		);
-		const plan = buildGanttMutationPlan(diffGanttTasks(previous, scheduledTasks), {
-			...effectiveProperties,
-			phaseIds,
-			writePhaseDates: this.writePhaseDates,
-			fixedStart,
+			blocked,
+			wholeDay: (id) => {
+				const types = effectiveProperties.dateTypes?.get(id);
+				return (types?.start ?? effectiveProperties.start?.type) === "date";
+			},
 		});
-		if (plan.length === 0) {
+		if (plan.shifts.length > 0 && this.options.confirmShift) {
+			await this.applyConfirmedShift(
+				previous,
+				nextTasks,
+				plan,
+				effectiveProperties,
+				phaseIds,
+				sourceTasks,
+			);
+			return;
+		}
+		const scheduledTasks = nextTasks;
+		const directPlan = this.mutationPlan(previous, scheduledTasks, effectiveProperties, phaseIds);
+		if (directPlan.length === 0) {
 			if (fixedGestureChanged) {
 				this.epoch += 1;
-				this.options.revertTasks(previous);
+				if (!this.disposed) this.options.revertTasks(previous);
 				return;
 			}
 			this.baseline = scheduledTasks;
-			if (scheduledTasks.some((task, index) => task !== sourceTasks[index]))
+			if (!this.disposed && scheduledTasks.some((task, index) => task !== sourceTasks[index]))
 				this.options.renderTasks?.(scheduledTasks);
 			return;
 		}
@@ -652,7 +708,9 @@ export class GanttWriteBack {
 		let failureMessage: string | null = null;
 		try {
 			const results = await Promise.all(
-				plan.flatMap((item) => this.writeItem(item.path, item.values, effectiveProperties)),
+				directPlan
+					.flatMap((item) => this.writeItem(item.path, item.values, effectiveProperties))
+					.map((write) => write()),
 			);
 			const failure = results.find((result) => !result.ok);
 			if (failure && !failure.ok) failureMessage = failure.message;
@@ -662,14 +720,282 @@ export class GanttWriteBack {
 
 		if (failureMessage !== null) {
 			this.epoch += 1;
-			this.options.revertTasks(previous);
-			this.options.notice(`Could not save Gantt change: ${failureMessage}`);
+			if (!this.disposed) {
+				this.options.revertTasks(previous);
+				this.notify(`Could not save Gantt change: ${failureMessage}`);
+			}
 			return;
 		}
 		this.baseline = scheduledTasks;
-		this.rememberWrites(plan);
-		if (scheduledTasks.some((task, index) => task !== sourceTasks[index]))
+		this.rememberWrites(directPlan);
+		for (const item of directPlan)
+			this.rememberStoredWrite(item.path, item.values, effectiveProperties, scheduledTasks);
+		if (!this.disposed && scheduledTasks.some((task, index) => task !== sourceTasks[index]))
 			this.options.renderTasks?.(scheduledTasks);
+	}
+
+	private mutationPlan(
+		before: Task[],
+		after: Task[],
+		properties: GanttMutationPlanOptions,
+		phaseIds: ReadonlySet<string>,
+	): ReturnType<typeof buildGanttMutationPlan> {
+		return buildGanttMutationPlan(diffGanttTasks(before, after), {
+			...properties,
+			phaseIds,
+			writePhaseDates: this.writePhaseDates,
+			fixedStart: this.scheduleGuards.fixedStart,
+		});
+	}
+
+	private async applyConfirmedShift(
+		previous: Task[],
+		directTasks: Task[],
+		shift: ShiftPlan,
+		properties: GanttMutationPlanOptions,
+		phaseIds: ReadonlySet<string>,
+		sourceTasks: Task[],
+	): Promise<void> {
+		const allEntries = this.shiftWritePlan(previous, shift.tasks, shift, properties, phaseIds);
+		if (!this.storedValuesMatch(allEntries.map((item) => item.path))) {
+			this.finishControlled(
+				previous,
+				previous,
+				"Gantt shift cancelled because a note changed outside the chart.",
+			);
+			return;
+		}
+		let choice: "all" | "direct" | "cancel";
+		try {
+			choice = await this.confirmShift(shift, allEntries.length);
+		} catch {
+			choice = "cancel";
+			this.notify("Gantt shift confirmation failed; no changes were written.");
+		}
+		if (this.disposed || choice === "cancel") {
+			this.finishControlled(previous, previous);
+			return;
+		}
+		const finalTasks = choice === "all" ? shift.tasks : directTasks;
+		const selected =
+			choice === "all"
+				? allEntries
+				: this.shiftWritePlan(previous, directTasks, shift, properties, phaseIds);
+		if (!this.storedValuesMatch(selected.map((item) => item.path))) {
+			this.finishControlled(
+				previous,
+				previous,
+				"Gantt shift cancelled because a note changed outside the chart.",
+			);
+			return;
+		}
+		const written: string[] = [];
+		let failureMessage: string | null = null;
+		for (const item of selected) {
+			let noteWritten = false;
+			try {
+				for (const write of this.writeItem(item.path, item.values, properties)) {
+					const result = await write();
+					if (!result.ok) {
+						failureMessage = result.message;
+						break;
+					}
+					noteWritten = true;
+				}
+				if (noteWritten) {
+					written.push(item.path);
+					this.rememberWrites([item]);
+					this.rememberStoredWrite(item.path, item.values, properties, finalTasks);
+				}
+			} catch (error) {
+				failureMessage = error instanceof Error ? error.message : String(error);
+			}
+			if (failureMessage !== null) break;
+		}
+		if (failureMessage !== null) {
+			const changed = selected.filter((item) => written.includes(item.path));
+			const untouched = selected.filter((item) => !written.includes(item.path));
+			const partial = this.partialTasks(previous, finalTasks, written);
+			const changedNames = changed.map((item) => this.taskName(shift.tasks, item.path));
+			const untouchedNames = untouched.map((item) => this.taskName(shift.tasks, item.path));
+			this.finishControlled(
+				previous,
+				partial,
+				`Could not complete Gantt shift: ${failureMessage}. Changed: ${changedNames.join(", ") || "none"}. Not changed: ${untouchedNames.join(", ") || "none"}.`,
+			);
+			return;
+		}
+		this.finishControlled(previous, finalTasks, undefined, sourceTasks);
+	}
+
+	private confirmShift(plan: ShiftPlan, noteCount: number): Promise<"all" | "direct" | "cancel"> {
+		const confirmation = this.options.confirmShift;
+		if (!confirmation || this.disposed) return Promise.resolve("cancel");
+		return new Promise((resolve, reject) => {
+			let settled = false;
+			const clear = () => {
+				if (this.openConfirmationCancel === cancel) this.openConfirmationCancel = null;
+			};
+			const finish = (choice: "all" | "direct" | "cancel") => {
+				if (settled) return;
+				settled = true;
+				clear();
+				resolve(choice);
+			};
+			const cancel = () => finish("cancel");
+			this.openConfirmationCancel = cancel;
+			Promise.resolve()
+				.then(() => confirmation(plan, noteCount))
+				.then(finish, (error: unknown) => {
+					if (settled) return;
+					settled = true;
+					clear();
+					reject(error);
+				});
+		});
+	}
+
+	/** One entry per note, in write order: direct edits, successors in dependency order, phases. */
+	private shiftWritePlan(
+		previous: Task[],
+		next: Task[],
+		shift: ShiftPlan,
+		properties: GanttMutationPlanOptions,
+		phaseIds: ReadonlySet<string>,
+	): ReturnType<typeof buildGanttMutationPlan> {
+		const shiftOrder = new Map(shift.shifts.map(({ id }, index) => [id, index + 1]));
+		const rank = (path: string): number =>
+			phaseIds.has(path) ? shift.shifts.length + 1 : (shiftOrder.get(path) ?? 0);
+		return this.mutationPlan(previous, next, properties, phaseIds).sort(
+			(left, right) => rank(left.path) - rank(right.path),
+		);
+	}
+
+	private storedValuesMatch(ids: readonly string[]): boolean {
+		if (!this.options.readStored) return true;
+		try {
+			const actual = this.options.readStored(ids);
+			return ids.every((id) => {
+				const expected = this.acceptedStored.get(id);
+				const current = actual.get(id);
+				return (
+					expected !== undefined &&
+					current !== undefined &&
+					expected.some((accepted) => this.equalStored(accepted, current))
+				);
+			});
+		} catch {
+			return false;
+		}
+	}
+
+	private equalStored(left: StoredPlan, right: StoredPlan): boolean {
+		return left.start === right.start && left.end === right.end && left.links === right.links;
+	}
+
+	private storedFromTasks(
+		tasks: readonly Task[],
+		properties: GanttMutationPlanOptions,
+	): Map<string, StoredPlan> {
+		return new Map(
+			tasks.map((task) => [
+				task.id,
+				{
+					...(properties.start
+						? {
+								start:
+									writeGanttDate(
+										task.startDate,
+										properties.dateTypes?.get(task.id)?.start ?? properties.start.type,
+										"start",
+									) ?? undefined,
+							}
+						: {}),
+					...(properties.end
+						? {
+								end:
+									writeGanttDate(
+										task.endDate,
+										properties.dateTypes?.get(task.id)?.end ?? properties.end.type,
+										"end",
+									) ?? undefined,
+							}
+						: {}),
+					links: this.linksFor(task),
+				},
+			]),
+		);
+	}
+
+	private linksFor(task: Task): string {
+		return (task.dependencies ?? [])
+			.map((link) => `${link.type}:${link.targetId}`)
+			.sort()
+			.join("|");
+	}
+
+	private rememberStoredWrite(
+		path: string,
+		values: Record<string, unknown>,
+		properties: GanttMutationPlanOptions,
+		tasks: readonly Task[],
+	): void {
+		const previous = this.acceptedStored.get(path)?.at(-1);
+		if (!previous) return;
+		const start =
+			properties.start && Object.hasOwn(values, properties.start.id)
+				? String(values[properties.start.id])
+				: previous.start;
+		const end =
+			properties.end && Object.hasOwn(values, properties.end.id)
+				? String(values[properties.end.id])
+				: previous.end;
+		const task =
+			properties.dependsOn && Object.hasOwn(values, properties.dependsOn)
+				? tasks.find((candidate) => candidate.id === path)
+				: undefined;
+		this.rememberAccepted(path, {
+			start,
+			end,
+			links: task ? this.linksFor(task) : previous.links,
+		});
+	}
+
+	private rememberAccepted(path: string, plan: StoredPlan): void {
+		const accepted = this.acceptedStored.get(path) ?? [];
+		if (!accepted.some((current) => this.equalStored(current, plan)))
+			this.acceptedStored.set(path, [...accepted, plan]);
+	}
+
+	private partialTasks(previous: Task[], desired: Task[], written: readonly string[]): Task[] {
+		const writtenIds = new Set(written);
+		const target = new Map(desired.map((task) => [task.id, task]));
+		return previous.map((task) => (writtenIds.has(task.id) ? (target.get(task.id) ?? task) : task));
+	}
+
+	private taskName(tasks: readonly Task[], id: string): string {
+		return tasks.find((task) => task.id === id)?.name ?? id;
+	}
+
+	/** Ends a shift in one synchronous block, voiding every gesture queued up to now. */
+	private finishControlled(
+		previous: Task[],
+		finalTasks: Task[],
+		notice?: string,
+		sourceTasks?: Task[],
+	): void {
+		// The running gesture counts as one.
+		const staleGestureQueued = (this.pendingGestures.get(this.epoch) ?? 0) > 1;
+		this.baseline = finalTasks;
+		this.epoch += 1;
+		if (this.disposed) return;
+		// A queued gesture already shows on the chart, so only a revert removes it.
+		if (finalTasks === previous || notice || staleGestureQueued)
+			this.options.revertTasks(finalTasks);
+		else if (sourceTasks && finalTasks.some((task, index) => task !== sourceTasks[index]))
+			this.options.renderTasks?.(finalTasks);
+		if (notice) this.notify(notice);
+		else if (staleGestureQueued) this.notify("A chart edit made during the shift was discarded.");
 	}
 
 	/**
@@ -700,9 +1026,9 @@ export class GanttWriteBack {
 		path: string,
 		values: Record<string, unknown>,
 		properties: GanttMutationPlanOptions = this.properties,
-	): Promise<MutationResult>[] {
+	): Array<() => Promise<MutationResult>> {
 		const remaining = { ...values };
-		const calls: Promise<MutationResult>[] = [];
+		const calls: Array<() => Promise<MutationResult>> = [];
 		const start = properties.start;
 		const end = properties.end;
 
@@ -712,13 +1038,14 @@ export class GanttWriteBack {
 			delete remaining[start.id];
 			if (end) delete remaining[end.id];
 			calls.push(
-				this.options.mutations.date?.updateRange(
-					path,
-					start.id,
-					String(startValue),
-					end?.id,
-					endValue == null ? null : String(endValue),
-				) ?? Promise.resolve(failed("Date mutation capability is unavailable.")),
+				() =>
+					this.options.mutations.date?.updateRange(
+						path,
+						start.id,
+						String(startValue),
+						end?.id,
+						endValue == null ? null : String(endValue),
+					) ?? Promise.resolve(failed("Date mutation capability is unavailable.")),
 			);
 		} else if (end && Object.hasOwn(remaining, end.id)) {
 			const endValue = remaining[end.id];
@@ -727,7 +1054,7 @@ export class GanttWriteBack {
 			const startType = properties.dateTypes?.get(path)?.start ?? start?.type;
 			const currentStart =
 				current && startType ? writeGanttDate(current.startDate, startType, "start") : null;
-			calls.push(
+			calls.push(() =>
 				currentStart && start
 					? (this.options.mutations.date?.updateRange(
 							path,
@@ -745,14 +1072,16 @@ export class GanttWriteBack {
 			const value = remaining[dependency];
 			delete remaining[dependency];
 			calls.push(
-				this.options.mutations.dependency?.setDependencies(path, dependency, value) ??
+				() =>
+					this.options.mutations.dependency?.setDependencies(path, dependency, value) ??
 					Promise.resolve(failed("Dependency mutation capability is unavailable.")),
 			);
 		}
 
 		if (Object.keys(remaining).length > 0) {
 			calls.push(
-				this.options.mutations.property?.setProperties(path, remaining) ??
+				() =>
+					this.options.mutations.property?.setProperties(path, remaining) ??
 					Promise.resolve(failed("Property mutation capability is unavailable.")),
 			);
 		}
