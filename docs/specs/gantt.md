@@ -98,6 +98,15 @@ All writes go through the mutation capabilities (D2). `onTasksChange` delivers t
 with no description of what changed, so Gantt diffs it against the array it last passed in
 and writes only changed fields of changed notes.
 
+With schedule tracking enabled, **Edit actual and forecast dates** controls inspector edits to
+actual start, actual finish and forecast finish. Each inspector edit writes only that field's
+property. Editing the finish of a finish-only milestone in the inspector also writes only its
+End property. Dragging an actual bar is different: it writes both actual date properties.
+
+The Gantt chart uses the pinned maintainer fork of `@jaeungkim/gantt-chart`. The fork draws
+observed actual ranges, plus the progress label and handle on the plan bar. Unimian draws baseline,
+forecast and milestone markers as overlays.
+
 | Gesture | Library callback | Properties written |
 |---|---|---|
 | Move / resize / detail date edit | `onTasksChange` | Start/End (formatted per D7, inclusive end restored for `Date`) |
@@ -203,6 +212,10 @@ fight over a `.base` file.
 
 - **Properties:** Start date, End date, Label, Parent (phase), Order, Progress, Color by,
   Depends on.
+- **Schedule tracking:** Enable schedule tracking, Baseline start, Baseline end, Actual start,
+  Actual end, Forecast end, Milestone property, Milestone deadline value, Milestone event value,
+  Tracking language, Compare against, Status date, Show baseline, Show actual work, Show forecast,
+  Edit actual and forecast dates, Show legend and Show performance.
 - **Timeline:** Scale keys remain day/week/month/quarter/year, while the visible picker names
   their actual resolution Hours/Days/Weeks/Months/Quarters; the key is also persisted when changed on the chart.
   Show non-working days, Working weekdays (multitext, default Mon–Fri), Holidays (multitext of

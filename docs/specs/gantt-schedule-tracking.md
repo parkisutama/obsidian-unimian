@@ -1,17 +1,17 @@
 # Gantt schedule tracking and variance
 
-**Implementation in progress, pending native acceptance.** The [accepted Gantt contract](gantt.md) remains in force.
+**Implemented on `feat/gantt-packages`; native Obsidian acceptance is pending.** The [accepted Gantt contract](gantt.md) remains in force.
 This extension compares the original commitment, the current schedule and recorded work on one row.
 Existing views keep their current layout until tracking is enabled.
 
 ## Configure a Base
 
-In Gantt options, enable **Schedule tracking** and map the properties below. Leave **Status date**
+In Gantt options, enable **Enable schedule tracking** and map the properties below. Leave **Status date**
 blank for the local clock or enter a fixed date matching the source precision. Choose **Compare
 against** and toggle each track independently. Hover a plan or actual bar, or focus an actual caption, for the note summary.
 Click the plan to open the full detail panel. Keep cross-note comparisons in a Bases table.
 The chart has no comparison tree. **Show legend** is off by default. **Show performance**
-adds outcomes to actual captions. The numeric finish delta always uses the baseline.
+controls health shapes and labels on captions. The numeric finish delta always uses the baseline.
 
 Tracking enables infinite scrolling to reach dates beyond the initial plan window. The initial fit
 still follows planned bars. With the task list hidden, a horizontally virtualized plan bar may
@@ -98,17 +98,9 @@ reporting cutoff in the view. Only actual endpoints on or before that cutoff cou
 Omit future actual endpoints from the report and labels. A historical cutoff still uses the
 currently mapped plan and forecast. It cannot reconstruct what the user knew on that date.
 
-Apply the following rules independently per reference, in order.
-
-| Evidence at cutoff | Display |
-| --- | --- |
-| Both actual endpoints | Use the completed matrix |
-| No finish and cutoff past reference finish | If a start is recorded, show overdue time. Otherwise show deadline passed, actuals unconfirmed |
-| No finish and cutoff equals reference finish | Due today (Due now at minute precision), with start state |
-| Actual start only, before reference finish | In progress with observed start variance |
-| Neither endpoint, before reference start | Upcoming |
-| Neither endpoint, at reference start | Due to start |
-| Neither endpoint, after reference start | Actuals missing, start unconfirmed |
+Health states and signals use the single ordered [schedule health table](gantt-schedule-health.md#42-states).
+The performance report below retains baseline/current-plan comparisons and evidence details; it
+does not define a second health rule set.
 
 For open work omit `actual_end`. Show elapsed duration from observed start through the cutoff.
 Keep finish variance blank until finish is observed. Overdue time is cutoff minus reference finish.
@@ -131,8 +123,10 @@ against plan. Forecast delays are +3d and +1d respectively. Neither is an actual
 - A lone actual finish can yield finish variance only. Label the start unknown and omit duration
   and recovery. A missing reference endpoint disables only results requiring it. Never count a
   chart-generated default end as a commitment. Show unavailable values as a dash with a reason.
-- Keep entries without a planned start in the existing unscheduled list. Expose available comparisons
-  in detail. Never invent an actual start from progress, status, a dependency or a planned date.
+- Keep ordinary entries without a planned start in the existing unscheduled list. A classified
+  milestone with a finish and no start appears at that finish without writing a start property.
+  Expose available comparisons in detail. Never invent an actual start from progress, status, a
+  dependency or a planned date.
 - If progress is 100 without a recorded finish, flag the missing finish. If progress is below 100
   with a recorded finish, flag the mismatch. Preserve both source values and use dates for timing.
 
@@ -144,10 +138,12 @@ actual bar with a focusable completion label. Its signed delta always uses basel
 The key explains this reference even when the comparison panel selects current plan only.
 A matching plan and baseline share one bar and the detail report explains the match.
 
-Set **Milestone property** and **Milestone value** to classify contract deadlines explicitly.
-No inferred classification from note names or one-day duration. Milestones require no actual
-start and show no missing-work prompt. Choose automatic, English or Indonesian for tracking
-labels. [Implementation and acceptance plan](../../tasks/gantt/plan-vs-actual.md).
+Set **Milestone property** with **Milestone deadline value** and, optionally,
+**Milestone event value** to classify deadlines and events by exact value. If both values match,
+the deadline takes precedence. No classification is inferred from note names or one-day duration.
+Milestones require no actual start. Deadlines have no missing-evidence prompts; events can prompt
+for confirmation. Health labels remain English in both tracking languages; other tracking text
+uses the selected language.
 
 Keep the current plan as the primary bar. Show a differing baseline as a thin rule above it,
 actual work as a solid separate track and the remaining forecast as a dashed extension. For open
@@ -161,20 +157,18 @@ conflicts separately from schedule performance. A late finish can occur without 
 
 ### Actual date editing
 
-**Edit actual dates** defaults off. A writable tracking view with the actual lane visible, two
-distinct note Date fields and no fixed cutoff can opt in. Click **+** to record today as a
-one-day range or draw across the empty lower lane to set an inclusive range. Drag the middle
-of a completed actual bar to move it or an end to resize it. Escape cancels. Do not write future
-dates. Use Properties for open-ended records, Date & time, and corrections to incomplete ranges.
-Milestones and phases do not offer these gestures.
+**Edit actual and forecast dates** defaults off. In a writable tracking view with no fixed
+**Status date**, it enables mapped, distinct writable note properties in the inspector. Actual
+start, actual finish and forecast finish each save only their own property. A finish-only
+milestone's plan finish also saves only its End property in the inspector.
 
-The scoped date grant writes only the two actual properties in the ordered queue behind the echo
-gate. Plan handles and dependency scheduling affect only planned dates. No edit infers progress,
-status, baseline dates or forecasts. A protected mapping collision disables editing.
+Dragging an editable actual bar writes both actual date properties. This gesture requires the
+actual lane, distinct mapped Date properties and no fixed cutoff. It applies to completed actual
+bars. Without a recorded range, click **+** to record today or draw across the empty lower lane.
+Escape cancels, and future dates are refused. Milestones and phases do not offer these gestures. No edit infers progress, status, baseline dates
+or forecasts. A protected mapping collision disables editing.
 
-**Recovered** means a late start with an on-time or early finish. Otherwise a completed activity
-is ahead, on schedule or delayed according to finish variance. An open activity may be at risk
-when it starts late or its forecast exceeds baseline finish. Missing actuals are unconfirmed.
+Health states and caption placement follow the [schedule health specification](gantt-schedule-health.md#44-presentation).
 
 ## Related experiment
 

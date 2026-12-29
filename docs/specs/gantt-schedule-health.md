@@ -1,6 +1,6 @@
 # Gantt schedule health (package 1)
 
-Status: Design approved by the maintainer · 2026-12-26. Implementation has not started.
+Status: Implemented on `feat/gantt-packages`; native Obsidian acceptance is pending.
 Extends [schedule tracking](gantt-schedule-tracking.md) and the [Gantt contract](gantt.md).
 Source discussion: [inspector, schedule health and milestones](../../tasks/gantt/inspector-discussion.md).
 

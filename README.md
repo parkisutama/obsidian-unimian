@@ -126,20 +126,21 @@ progress: 40
 ### Suggested Gantt properties
 
 Keep your existing property names. In **Configure view**, map each field to the role it plays
-in your Base. A note needs a start date to appear on the timeline. Add an end date for work
-that spans several days. A Date end includes the last day of work.
+in your Base. An ordinary note needs a start date to appear on the timeline. A classified
+milestone with a finish but no start appears at its finish. Add an end date for work that spans
+several days. A Date end includes the last day of work.
 
 | Role | Example keys | Obsidian type | When to use |
 | --- | --- | --- | --- |
 | Label | `title` | Text | Optional. The file name works without a title. |
 | Current plan | `date_start`, `date_end` | Date | The dates you expect to work now |
 | Baseline | `baseline_start`, `baseline_end` | Date | Keep the approved dates when the plan changes |
-| Actual work | `actual_start`, `actual_end` | Date | Record observed dates. Leave the finish absent while work continues. |
-| Forecast | `forecast_end` | Date | Estimate the finish of open work |
+| Actual work | `actual_start`, `actual_end` | Date | Record observed dates. Leave the finish absent while work continues. Inspector edits save one property; dragging an actual bar saves both dates. |
+| Forecast | `forecast_end` | Date | Estimate the finish of open work. Edit it in the inspector; the edit saves only this property. |
 | Progress | `progress` | Number | Record a percentage from 0 to 100 |
 | Depends on | `depends_on` | List of note links | Link to predecessors from the successor |
 | Color by | `category`, `status` or another field | Text or List | Choose the property whose value colors you use |
-| Milestone | `kind` | Text | Map **Milestone property** and select the matching **Milestone value** |
+| Milestone | `kind` | Text | Map **Milestone property** and set exact **Milestone deadline value** and optional **Milestone event value**. A finish-only milestone appears on its finish date; edit that finish in the inspector. |
 | Grouping and sequence | `parent`, `order` | Link and Number | Use existing phase relationships and ordering |
 
 For example, a revised plan can finish after the approved date. This note records work in
