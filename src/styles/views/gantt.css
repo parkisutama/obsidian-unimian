@@ -116,7 +116,9 @@
 	outline: none;
 }
 
-.unimian-gantt .gantt-task-bar.unimian-gantt-milestone .gantt-progress-fill {
+.unimian-gantt
+	.gantt-task-bar.unimian-gantt-milestone
+	:is(.gantt-progress-fill, .gantt-progress-label, .gantt-progress-handle) {
 	display: none;
 }
 
@@ -771,15 +773,6 @@
 	outline-color: var(--text-error);
 }
 
-/* Keep the category surface legible even at 100% progress. */
-.unimian-gantt:has(.unimian-schedule-track) .gantt-task-bar:not(.summary) .gantt-progress-fill {
-	top: auto;
-	bottom: 0;
-	height: 4px;
-	background: var(--gantt-bar-text-color, var(--text-normal));
-	opacity: 0.65;
-}
-
 .unimian-gantt .gantt-rows:has(.unimian-schedule-track) {
 	z-index: 1;
 }
@@ -791,5 +784,43 @@
 .unimian-gantt .unimian-dependency-type {
 	font-size: var(--font-ui-smaller);
 	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+}
+
+.unimian-gantt .gantt-secondary-bar.unimian-native-actual {
+	background: var(--color-base-50);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	pointer-events: auto;
+}
+
+.unimian-gantt .unimian-native-actual.open {
+	border-right: 3px double var(--background-primary);
+}
+
+.unimian-native-actual:is(.health-green, .health-amber, .health-red, .health-neutral)
+	.gantt-secondary-caption::before {
+	display: inline-block;
+	margin-inline-end: 4px;
+}
+
+.unimian-native-actual.health-green .gantt-secondary-caption::before {
+	content: "●";
+	color: var(--text-success);
+}
+
+.unimian-native-actual.health-amber .gantt-secondary-caption::before {
+	content: "▲";
+	color: var(--text-warning);
+}
+
+.unimian-native-actual.health-red .gantt-secondary-caption::before {
+	content: "■";
+	color: var(--text-error);
+}
+
+.unimian-native-actual.health-neutral .gantt-secondary-caption::before {
+	content: "○";
 	color: var(--text-muted);
 }

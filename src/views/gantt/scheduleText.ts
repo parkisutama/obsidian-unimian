@@ -6,7 +6,7 @@ import type {
 	ScheduleField,
 	SchedulePrompt,
 } from "../../core/gantt/scheduleEvidence";
-import type { HealthState } from "../../core/gantt/scheduleHealth";
+import type { HealthState, ScheduleHealth } from "../../core/gantt/scheduleHealth";
 import type { ReportCode, ReportLine } from "../../core/gantt/scheduleTracking";
 
 type TextPair = readonly [en: string, idText: string];
@@ -57,7 +57,7 @@ export type ScheduleEditReason =
 
 export interface ScheduleText {
 	locale: "en-GB" | "id-ID";
-	health: Readonly<Record<HealthState, string>>;
+	health(health: ScheduleHealth): string;
 	labels: Readonly<Record<ScheduleLabel, string>>;
 	prompts: Readonly<Record<SchedulePrompt, string>>;
 	conflicts(count: number): string;
@@ -72,34 +72,27 @@ export interface ScheduleText {
 	editReason(reason: ScheduleEditReason): string;
 }
 
-const HEALTH: Record<Language, Readonly<Record<HealthState, string>>> = {
-	en: {
-		unknown: "Cannot assess",
-		deadline: "Deadline",
-		"no-baseline": "No baseline",
-		delayed: "Delayed",
-		recovered: "Recovered",
-		ahead: "Ahead",
-		"on-schedule": "On schedule",
-		"at-risk": "At risk",
-		"in-progress": "In progress",
-		awaiting: "Awaiting confirmation",
-		upcoming: "Upcoming",
-	},
-	id: {
-		unknown: "Tidak dapat dinilai",
-		deadline: "Tenggat",
-		"no-baseline": "Tanpa baseline",
-		delayed: "Terlambat",
-		recovered: "Terkejar",
-		ahead: "Lebih cepat",
-		"on-schedule": "Tepat waktu",
-		"at-risk": "Berisiko",
-		"in-progress": "Berjalan",
-		awaiting: "Menunggu konfirmasi",
-		upcoming: "Akan datang",
-	},
+const HEALTH: Readonly<Record<HealthState, string>> = {
+	unknown: "Schedule unavailable",
+	deadline: "Deadline milestone",
+	"no-baseline": "No baseline finish",
+	delayed: "Late finish",
+	recovered: "Late start, finish on or before baseline",
+	ahead: "Early finish",
+	"on-schedule": "On-time finish",
+	"at-risk": "Late start",
+	"in-progress": "Start recorded",
+	awaiting: "Actual dates unconfirmed",
+	upcoming: "Upcoming",
 };
+
+function performanceLabel(health: ScheduleHealth): string {
+	if (health.state === "delayed" && health.finishVariance === undefined)
+		return "Baseline finish passed, finish unconfirmed";
+	if (health.state === "at-risk" && health.forecastVariance !== undefined)
+		return "Forecast finish after baseline";
+	return HEALTH[health.state];
+}
 
 const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 	en: {
@@ -126,7 +119,7 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		finishVariance: "finish",
 		forecastVariance: "forecast",
 		statusDate: "Status date",
-		performance: "Performance",
+		performance: "Schedule performance",
 		dependencies: "Dependencies",
 		otherProperties: "Other properties",
 		blocks: "Blocks",
@@ -161,7 +154,7 @@ const LABELS: Record<Language, Readonly<Record<ScheduleLabel, string>>> = {
 		finishVariance: "selesai",
 		forecastVariance: "prakiraan",
 		statusDate: "Tanggal status",
-		performance: "Kinerja",
+		performance: "Schedule performance",
 		dependencies: "Dependensi",
 		otherProperties: "Properti lainnya",
 		blocks: "Memblokir",
@@ -405,7 +398,7 @@ export function scheduleText(indonesian: boolean): ScheduleText {
 	}
 	return {
 		locale,
-		health: HEALTH[language],
+		health: performanceLabel,
 		labels: LABELS[language],
 		prompts: PROMPTS[language],
 		conflicts: (count) =>

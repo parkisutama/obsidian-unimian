@@ -7,6 +7,7 @@ import type { ScheduleInput } from "../src/core/gantt/scheduleTracking";
 import {
 	healthShape,
 	mountScheduleTracks,
+	nativeActualBars,
 	scheduleRangeHandler,
 } from "../src/views/gantt/scheduleTracks";
 
@@ -28,6 +29,7 @@ function mount(
 	showPerformance = false,
 	toggles: Partial<{ showBaseline: boolean; showActual: boolean; showForecast: boolean }> = {},
 	taskNames?: ReadonlyMap<string, string>,
+	nativeActualIds?: ReadonlySet<string>,
 ) {
 	const host = document.createElement("div");
 	host.innerHTML = `<div class="gantt-content" style="width: 1000px">
@@ -41,6 +43,7 @@ function mount(
 		showForecast: toggles.showForecast ?? true,
 		showPerformance,
 		taskNames,
+		nativeActualIds,
 	});
 	update({ start: new Date("2026-01-01"), end: new Date("2026-01-11") });
 	return { host, dispose, update };
@@ -118,7 +121,7 @@ it("flags missing actuals on overdue plans except for milestones", () => {
 		indonesian: true,
 	};
 	const { host, dispose } = mount(grid, plan, true);
-	expect(host.querySelector(".missing.overdue")?.textContent).toBe("○Menunggu konfirmasi");
+	expect(host.querySelector(".missing.overdue")?.textContent).toBe("○Actual dates unconfirmed");
 	dispose();
 	const hidden = mount(grid, plan, false);
 	expect(hidden.host.querySelector(".missing.overdue")?.textContent).toBe("");
@@ -169,7 +172,7 @@ it("adds performance and progress only from observed work", () => {
 	const record = { ...input, actualEnd: input.baselineEnd, progress: 100 };
 	const done = mount(grid, record, true);
 	expect(done.host.querySelector(".actual")?.textContent).toBe(
-		"●Recovered · Finished 2 Jan · 0d · 100%",
+		"●Late start, finish on or before baseline · Finished 2 Jan · 0d · 100%",
 	);
 	expect(done.host.querySelector(".unimian-health-shape")?.getAttribute("aria-hidden")).toBe(
 		"true",
@@ -183,14 +186,16 @@ it("adds performance and progress only from observed work", () => {
 		{ ...record, actualEnd: input.actualEnd, cutoff: input.actualStart },
 		true,
 	);
-	expect(open.host.querySelector(".actual")?.textContent).toBe("▲At risk");
+	expect(open.host.querySelector(".actual")?.textContent).toBe("▲Forecast finish after baseline");
 	open.dispose();
 	const observedOpen = mount(
 		grid,
 		{ ...record, actualEnd: undefined, cutoff: input.actualStart },
 		true,
 	);
-	expect(observedOpen.host.querySelector(".actual")?.textContent).toBe("▲At risk · 100%");
+	expect(observedOpen.host.querySelector(".actual")?.textContent).toBe(
+		"▲Forecast finish after baseline · 100%",
+	);
 	observedOpen.dispose();
 	const hidden = mount(grid, record, false);
 	expect(hidden.host.querySelector(".actual")?.textContent).toBe("Finished 2 Jan · 0d · 100%");
@@ -220,7 +225,7 @@ it("captions late starts with risk or neutral recovery", () => {
 		},
 		true,
 	);
-	expect(late.host.querySelector(".actual.open")?.textContent).toBe("▲At risk · 60%");
+	expect(late.host.querySelector(".actual.open")?.textContent).toBe("▲Late start · 60%");
 	late.dispose();
 	const recovered = mount(
 		grid,
@@ -236,7 +241,7 @@ it("captions late starts with risk or neutral recovery", () => {
 		true,
 	);
 	expect(recovered.host.querySelector(".actual.open")?.textContent).toBe(
-		"○In progress · start +2d",
+		"○Start recorded · start +2d",
 	);
 	recovered.dispose();
 });
@@ -253,7 +258,7 @@ it("captions unstarted work and hides upcoming and deadline captions", () => {
 		},
 		true,
 	);
-	expect(awaiting.host.querySelector(".missing")?.textContent).toBe("○Awaiting confirmation");
+	expect(awaiting.host.querySelector(".missing")?.textContent).toBe("○Actual dates unconfirmed");
 	awaiting.dispose();
 	const atRisk = mount(
 		grid,
@@ -267,7 +272,9 @@ it("captions unstarted work and hides upcoming and deadline captions", () => {
 		},
 		true,
 	);
-	expect(atRisk.host.querySelector(".missing")?.textContent).toBe("▲At risk");
+	expect(atRisk.host.querySelector(".missing")?.textContent).toBe(
+		"▲Forecast finish after baseline",
+	);
 	atRisk.dispose();
 	const upcoming = mount(
 		grid,
@@ -327,7 +334,7 @@ it("anchors unstarted milestone captions at the end of the planned finish day", 
 		},
 		true,
 	);
-	expect(awaiting.host.querySelector(".missing")?.textContent).toBe("○Awaiting confirmation");
+	expect(awaiting.host.querySelector(".missing")?.textContent).toBe("○Actual dates unconfirmed");
 	expect(awaiting.host.querySelector<HTMLElement>(".missing")?.style.left).toBe("500px");
 	awaiting.dispose();
 	const risky: ScheduleInput = {
@@ -339,12 +346,16 @@ it("anchors unstarted milestone captions at the end of the planned finish day", 
 		progress: 40,
 	};
 	const hiddenForecast = mount(grid, risky, true, { showForecast: false });
-	expect(hiddenForecast.host.querySelector(".missing")?.textContent).toBe("▲At risk");
+	expect(hiddenForecast.host.querySelector(".missing")?.textContent).toBe(
+		"▲Forecast finish after baseline",
+	);
 	expect(hiddenForecast.host.querySelector<HTMLElement>(".missing")?.style.left).toBe("500px");
 	hiddenForecast.dispose();
 	const atRisk = mount(grid, risky, true);
 	const labels = [...atRisk.host.querySelectorAll(".unimian-track-label")];
-	expect(labels.map((label) => label.textContent)).toEqual(["▲At risk · 6 Jan · +1d"]);
+	expect(labels.map((label) => label.textContent)).toEqual([
+		"▲Forecast finish after baseline · 6 Jan · +1d",
+	]);
 	expect(labels[0]?.parentElement?.classList.contains("milestone-forecast")).toBe(true);
 	atRisk.dispose();
 });
@@ -418,7 +429,7 @@ it("draws milestone diamonds and track markers at the inclusive finish-day cente
 	expect(host.querySelector(".milestone-actual")?.textContent).toContain("✓");
 	expect(host.querySelector(".actual")).toBeNull();
 	expect(host.querySelector(".milestone-actual .unimian-track-label")?.textContent).toContain(
-		"■Delayed · 7 Jan · +2d",
+		"■Late finish · 7 Jan · +2d",
 	);
 	wrap.remove();
 	const replacement = document.createElement("div");
@@ -595,10 +606,53 @@ it("captions unstarted work only when it needs attention, without its progress",
 	};
 	expect(caption({ cutoff: "2026-01-02" })).toEqual(["", "Upcoming"]);
 	expect(caption({ cutoff: "2026-01-02" }, false)).toEqual(["", "Upcoming"]);
-	expect(caption({ cutoff: "2026-01-02", forecastEnd: "bad" })).toEqual(["", "Cannot assess"]);
-	expect(caption({ cutoff: "2026-01-06" })).toEqual([
-		"○Awaiting confirmation",
-		"Awaiting confirmation",
+	expect(caption({ cutoff: "2026-01-02", forecastEnd: "bad" })).toEqual([
+		"",
+		"Schedule unavailable",
 	]);
-	expect(caption({ cutoff: "2026-01-06" }, false)).toEqual(["", "Awaiting confirmation"]);
+	expect(caption({ cutoff: "2026-01-06" })).toEqual([
+		"○Actual dates unconfirmed",
+		"Actual dates unconfirmed",
+	]);
+	expect(caption({ cutoff: "2026-01-06" }, false)).toEqual(["", "Actual dates unconfirmed"]);
+});
+
+it("maps observed ranges to native secondary bars without duplicating the overlay", () => {
+	const completed = {
+		...input,
+		plannedStart: "2026-01-01",
+		actualEnd: "2026-01-03",
+	};
+	const mapped = nativeActualBars(
+		new Map<string, ScheduleInput>([
+			["A.md", completed],
+			["ongoing.md", input],
+			["finish-only.md", { ...completed, actualStart: undefined }],
+		]),
+		true,
+		completed.cutoff,
+		() => true,
+	);
+	expect(mapped["A.md"]).toMatchObject({
+		startDate: "2026-01-02T00:00:00.000Z",
+		endDate: "2026-01-04T00:00:00.000Z",
+		maxEndDate: "2026-01-05T00:00:00.000Z",
+		minimumDurationMs: 86_400_000,
+		editable: true,
+	});
+	expect(mapped["ongoing.md"]).toMatchObject({ endDate: "2026-01-05T00:00:00.000Z" });
+	expect(mapped["ongoing.md"]?.editable).toBeUndefined();
+	expect(mapped["finish-only.md"]).toBeUndefined();
+
+	const { host, dispose } = mount(
+		grid,
+		completed,
+		true,
+		{},
+		undefined,
+		new Set(Object.keys(mapped)),
+	);
+	expect(host.querySelector(".actual")).toBeNull();
+	expect(host.querySelector(".baseline")).not.toBeNull();
+	dispose();
 });

@@ -56,11 +56,12 @@ export function mountScheduleHover(
 	}
 	function show(event: Event) {
 		const el = (event.target as Element).closest?.(
-			".gantt-task-bar[data-task-id], [data-schedule-id], .unimian-actual-move",
+			".gantt-task-bar[data-task-id], [data-secondary-task-id], [data-schedule-id], .unimian-actual-move",
 		) as HTMLElement | null;
 		if (!el || el === active) return;
 		const id =
 			el.dataset.taskId ??
+			el.dataset.secondaryTaskId ??
 			el.dataset.scheduleId ??
 			el.closest<HTMLElement>("[data-actual-id]")?.dataset.actualId;
 		const input = id ? schedules.get(id) : undefined;
@@ -85,7 +86,7 @@ export function mountScheduleHover(
 		if (!observed(input.actualEnd) && input.forecastEnd)
 			lines.push(text.labels.forecast + "  " + input.forecastEnd);
 		const summary = [
-			showPerformance ? text.health[health.state] : null,
+			showPerformance ? text.health(health) : null,
 			observedProgress !== undefined ? observedProgress + "%" : null,
 		]
 			.filter(Boolean)

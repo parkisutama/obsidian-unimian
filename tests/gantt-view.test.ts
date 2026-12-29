@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
-import type { GanttHandle } from "@jaeungkim/gantt-chart";
+import type { GanttHandle, GanttSecondaryBarChange } from "@jaeungkim/gantt-chart";
 import type { ComponentChild, VNode } from "preact";
 import { render as renderPreact } from "preact/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -217,6 +217,8 @@ describe("Gantt skeleton (GBETA-004)", () => {
 			allowMove: true,
 			allowResize: false,
 			allowProgressChange: false,
+			showProgressLabel: true,
+			editProgressOnBar: false,
 		});
 
 		const tasks = props.tasks as Array<Record<string, unknown>>;
@@ -251,9 +253,18 @@ describe("Gantt skeleton (GBETA-004)", () => {
 			allowMove: true,
 			allowResize: true,
 			allowProgressChange: true,
+			showProgressLabel: true,
+			editProgressOnBar: true,
 			allowLinkCreate: true,
 			allowLinkDelete: true,
 			allowTaskCreate: true,
+		});
+		writable.setConfig("ganttShowProgress", false);
+		writable.view.onDataUpdated();
+		expect(lastProps(writable)).toMatchObject({
+			allowProgressChange: true,
+			showProgressLabel: false,
+			editProgressOnBar: false,
 		});
 		writable.view.onunload();
 
@@ -270,6 +281,8 @@ describe("Gantt skeleton (GBETA-004)", () => {
 			allowMove: true,
 			allowResize: false,
 			allowProgressChange: false,
+			showProgressLabel: true,
+			editProgressOnBar: false,
 			allowLinkCreate: false,
 			allowLinkDelete: false,
 			allowTaskCreate: true,
@@ -500,6 +513,32 @@ describe("Gantt schedule evidence editing (P1-T8)", () => {
 		);
 		return host;
 	};
+
+	it("writes a native actual bar edit as an inclusive range and rejects future dates", async () => {
+		const updateRange = vi.fn().mockResolvedValue({ ok: true });
+		const h = mount(
+			editConfig,
+			{ date: { updateRange } },
+			{
+				...values,
+				"note.actual_end": new DateValue("2026-03-05"),
+			},
+		);
+		const props = lastProps(h);
+		expect(props.secondaryBars).toMatchObject({ "A.md": { editable: true } });
+		const commit = props.onSecondaryBarChange as GanttSecondaryBarChange;
+		commit("A.md", { startDate: "2026-03-05T00:00:00Z", endDate: "2026-03-07T00:00:00Z" });
+		commit("A.md", { startDate: "2026-03-05T00:00:00Z", endDate: "9999-01-01T00:00:00Z" });
+		await flush();
+		expect(updateRange).toHaveBeenCalledExactlyOnceWith(
+			"A.md",
+			"note.actual_start",
+			"2026-03-05",
+			"note.actual_end",
+			"2026-03-06",
+		);
+		h.view.onunload();
+	});
 
 	it("writes only the actual finish property through the schedule write path", async () => {
 		const updateRange = vi.fn().mockResolvedValue({ ok: true });
@@ -834,7 +873,7 @@ it("shows comparisons on hover and keyboard focus without a separate tree", () =
 	h.host.appendChild(bar);
 	bar.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 	const tooltip = h.host.querySelector("[role=tooltip]")?.textContent;
-	expect(tooltip).toContain("Delayed");
+	expect(tooltip).toContain("Late finish");
 	expect(tooltip).toContain("+26d");
 	bar.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 	expect(h.host.querySelector("[role=tooltip]")).toBeNull();
@@ -855,7 +894,7 @@ it("shows comparisons on hover and keyboard focus without a separate tree", () =
 		return text;
 	};
 	const indonesian = hover({ ganttTrackingLanguage: "id" });
-	expect(indonesian).toContain("Terlambat");
+	expect(indonesian).toContain("Late finish");
 	expect(indonesian).toContain("+26 hari");
 	const noBaseline = hover(
 		{ ganttBaselineEnd: undefined },
@@ -864,5 +903,5 @@ it("shows comparisons on hover and keyboard focus without a separate tree", () =
 	expect(noBaseline).toContain("No baseline");
 	const hidden = hover({ ganttShowPerformance: false });
 	expect(hidden).toContain("+26d");
-	expect(hidden).not.toContain("Delayed");
+	expect(hidden).not.toContain("Late finish");
 });

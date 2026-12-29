@@ -127,19 +127,21 @@ Baseline March 2–10, cutoff March 6 unless stated.
 
 ### 4.4 Presentation
 
-| Signal | Shape | Theme variable | States and labels (English / Indonesian) |
+| Signal | Shape | Theme variable | Schedule performance labels |
 | --- | --- | --- | --- |
-| Green | ● | `--text-success` | Ahead / Lebih cepat, On schedule / Tepat waktu, Recovered / Terkejar |
-| Amber | ▲ | `--text-warning` | At risk / Berisiko |
-| Red | ■ | `--text-error` | Delayed / Terlambat |
-| Neutral | ○ | `--text-muted` | In progress / Berjalan, Upcoming / Akan datang, Awaiting confirmation / Menunggu konfirmasi, No baseline / Tanpa baseline, Deadline / Tenggat, Cannot assess / Tidak dapat dinilai |
+| Green | ● | `--text-success` | Early finish, On-time finish, Late start, finish on or before baseline |
+| Amber | ▲ | `--text-warning` | Forecast finish after baseline, Late start |
+| Red | ■ | `--text-error` | Late finish, Baseline finish passed, finish unconfirmed |
+| Neutral | ○ | `--text-muted` | Start recorded, Upcoming, Actual dates unconfirmed, No baseline finish, Deadline milestone, Schedule unavailable |
 
+- Use the English performance labels in both tracking languages. Date formatting and surrounding
+  copy use the configured tracking language.
 - Color only the shape. Keep label text in the normal text color.
 - Hide the shape from assistive technology, because the label carries the meaning.
 - Change the actual lane from the theme accent to a neutral theme gray. Keep the plan bar's
   category color. A missing or unknown category color keeps the existing neutral fallback.
 - Place the caption beside the lane, never on it, using the existing edge placement. Example:
-  `■ Delayed · Finished 12 Mar · +2d`.
+  `■ Late finish · Finished 12 Mar · +2d`.
 - Stop using the warning color for a passed deadline without actuals and for a stale forecast.
   On the lower lane, color now means health only.
 - Show captions for observed work, `awaiting` and `at-risk`. Leave `upcoming` and `deadline` rows

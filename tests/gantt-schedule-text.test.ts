@@ -4,33 +4,17 @@
 import { expect, it } from "vitest";
 import { scheduleText } from "../src/views/gantt/scheduleText";
 
-it("covers every health label in both languages", () => {
-	expect(scheduleText(false).health).toEqual({
-		unknown: "Cannot assess",
-		deadline: "Deadline",
-		"no-baseline": "No baseline",
-		delayed: "Delayed",
-		recovered: "Recovered",
-		ahead: "Ahead",
-		"on-schedule": "On schedule",
-		"at-risk": "At risk",
-		"in-progress": "In progress",
-		awaiting: "Awaiting confirmation",
-		upcoming: "Upcoming",
-	});
-	expect(scheduleText(true).health).toEqual({
-		unknown: "Tidak dapat dinilai",
-		deadline: "Tenggat",
-		"no-baseline": "Tanpa baseline",
-		delayed: "Terlambat",
-		recovered: "Terkejar",
-		ahead: "Lebih cepat",
-		"on-schedule": "Tepat waktu",
-		"at-risk": "Berisiko",
-		"in-progress": "Berjalan",
-		awaiting: "Menunggu konfirmasi",
-		upcoming: "Akan datang",
-	});
+it.each([false, true])("uses English performance labels with locale flag %s", (indonesian) => {
+	const { health } = scheduleText(indonesian);
+	const red = { state: "delayed", signal: "red", unit: "day" } as const;
+	const amber = { state: "at-risk", signal: "amber", unit: "day" } as const;
+	expect(health({ ...red, finishVariance: 2 })).toBe("Late finish");
+	expect(health(red)).toBe("Baseline finish passed, finish unconfirmed");
+	expect(health({ ...amber, forecastVariance: 2 })).toBe("Forecast finish after baseline");
+	expect(health(amber)).toBe("Late start");
+});
+
+it("formats date variance in the selected locale", () => {
 	expect(scheduleText(false).variance(2, "day")).toBe("+2d");
 	expect(scheduleText(true).variance(-2, "day")).toBe("−2 hari");
 	expect(scheduleText(false).variance(1, "minute")).toBe("+1 min");

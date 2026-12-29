@@ -144,6 +144,7 @@ SOFTWARE.
 ## Gantt Chart
 
 - Source: <https://github.com/jaeungkim/gantt-chart>
+- Fork used by Unimian: <https://github.com/parkisutama/gantt-chart/tree/unimian/chart-extensions>
 - Packages: `@jaeungkim/gantt-chart@1.7.0`
 - License: MIT
 - Used for: Gantt view; JavaScript bundled in `main.js` (rendered through Preact), unmodified stylesheet included in `styles.css`

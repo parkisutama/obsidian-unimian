@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
-import type { GanttDateRange } from "@jaeungkim/gantt-chart";
+import type { GanttDateRange, GanttSecondaryBar } from "@jaeungkim/gantt-chart";
 import { assessScheduleHealth, type HealthSignal } from "../../core/gantt/scheduleHealth";
 import {
 	evaluateSchedule,
@@ -18,6 +18,7 @@ interface TrackOptions {
 	showForecast: boolean;
 	showPerformance?: boolean;
 	showProgress?: boolean;
+	nativeActualIds?: ReadonlySet<string>;
 	taskNames?: ReadonlyMap<string, string>;
 }
 
@@ -52,6 +53,110 @@ export function scheduleRangeHandler(container: HTMLElement): (range: GanttDateR
 	};
 }
 
+/** Unstarted work is captioned only when it needs attention, and never with its progress. */
+function scheduleTrackLabel(
+	input: ScheduleInput,
+	options: Pick<TrackOptions, "showPerformance">,
+	health: ReturnType<typeof assessScheduleHealth>,
+	started: boolean,
+	finish?: number,
+): TrackLabel {
+	const text = scheduleText(Boolean(input.indonesian));
+	const { observedProgress } = evaluateSchedule(input);
+	const parts: string[] = [];
+	const captioned = started
+		? health.state !== "no-baseline"
+		: health.state === "awaiting" || health.state === "at-risk";
+	const signal = options.showPerformance && captioned ? health.signal : undefined;
+	if (signal) parts.push(text.health(health));
+	if (finish !== undefined) {
+		const date = new Intl.DateTimeFormat(text.locale, {
+			day: "numeric",
+			month: "short",
+			timeZone: "UTC",
+		}).format(finish * 60000);
+		parts.push((input.indonesian ? "Selesai " : "Finished ") + date);
+		if (health.finishVariance !== undefined)
+			parts.push(text.variance(health.finishVariance, health.unit));
+	}
+	if (health.state === "in-progress" && health.startVariance && health.startVariance > 0)
+		parts.push(
+			(input.indonesian ? "mulai " : "start ") + text.variance(health.startVariance, health.unit),
+		);
+	if (started && observedProgress !== undefined) parts.push(observedProgress + "%");
+	return { text: parts.join(" · "), signal, fallback: text.health(health) };
+}
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+const actualLaneClass = "unimian-native-actual";
+
+export function nativeActualBars(
+	inputs: ReadonlyMap<string, ScheduleInput>,
+	showPerformance: boolean,
+	today: string,
+	canEdit: (id: string) => boolean,
+): Record<string, GanttSecondaryBar> {
+	const bars: Record<string, GanttSecondaryBar> = Object.create(null);
+	for (const [id, input] of inputs) {
+		const { actualStart, actualEnd, cutoff, milestone } = input;
+		if (
+			milestone ||
+			!actualStart ||
+			actualStart.length !== cutoff?.length ||
+			(actualEnd && actualEnd.length !== cutoff.length)
+		)
+			continue;
+		const asOf = scheduleMinute(cutoff);
+		const start = scheduleMinute(actualStart);
+		const finish = scheduleMinute(actualEnd);
+		if (
+			asOf === undefined ||
+			start === undefined ||
+			start > asOf ||
+			(actualEnd && (finish === undefined || finish < start))
+		)
+			continue;
+		const observedFinish = finish !== undefined && finish <= asOf ? finish : undefined;
+		const end = (observedFinish ?? asOf) * MINUTE_MS + (cutoff.length === 10 ? DAY_MS : 0);
+		const health = assessScheduleHealth(input);
+		const { text, signal } = scheduleTrackLabel(
+			{ ...input, progress: undefined },
+			{ showPerformance },
+			health,
+			true,
+			observedFinish,
+		);
+		const editable =
+			canEdit(id) &&
+			cutoff === today &&
+			observedFinish !== undefined &&
+			actualStart.length === 10 &&
+			input.plannedStart?.length === 10;
+		bars[id] = {
+			startDate: new Date(start * MINUTE_MS).toISOString(),
+			endDate: new Date(end).toISOString(),
+			label: text,
+			className: [
+				actualLaneClass,
+				observedFinish === undefined && "open",
+				signal && "health-" + signal,
+			]
+				.filter(Boolean)
+				.join(" "),
+			...(editable
+				? {
+						editable,
+						stepMs: DAY_MS,
+						minimumDurationMs: DAY_MS,
+						maxEndDate: new Date(Date.parse(today) + DAY_MS).toISOString(),
+					}
+				: {}),
+		};
+	}
+	return bars;
+}
+
 function drawRow(
 	row: HTMLElement,
 	input: ScheduleInput,
@@ -62,32 +167,8 @@ function drawRow(
 	const doc = row.ownerDocument;
 	const text = scheduleText(Boolean(input.indonesian));
 	const health = assessScheduleHealth(input);
-	const { observedProgress } = evaluateSchedule(input);
-
-	/** Unstarted work is captioned only when it needs attention, and never with its progress. */
 	function label(started: boolean, finish?: number): TrackLabel {
-		const parts: string[] = [];
-		const captioned = started
-			? health.state !== "no-baseline"
-			: health.state === "awaiting" || health.state === "at-risk";
-		const signal = options.showPerformance && captioned ? health.signal : undefined;
-		if (signal) parts.push(text.health[health.state]);
-		if (finish !== undefined) {
-			const date = new Intl.DateTimeFormat(text.locale, {
-				day: "numeric",
-				month: "short",
-				timeZone: "UTC",
-			}).format(finish * 60000);
-			parts.push((input.indonesian ? "Selesai " : "Finished ") + date);
-			if (health.finishVariance !== undefined)
-				parts.push(text.variance(health.finishVariance, health.unit));
-		}
-		if (health.state === "in-progress" && health.startVariance && health.startVariance > 0)
-			parts.push(
-				(input.indonesian ? "mulai " : "start ") + text.variance(health.startVariance, health.unit),
-			);
-		if (started && observedProgress !== undefined) parts.push(observedProgress + "%");
-		return { text: parts.join(" · "), signal, fallback: text.health[health.state] };
+		return scheduleTrackLabel(input, options, health, started, finish);
 	}
 
 	function add(
@@ -180,7 +261,7 @@ function drawRow(
 		if (observed && options.showActual) {
 			const parts: string[] = [];
 			const captioned = options.showPerformance && health.state !== "no-baseline";
-			if (captioned) parts.push(text.health[health.state]);
+			if (captioned) parts.push(text.health(health));
 			parts.push(
 				new Intl.DateTimeFormat(text.locale, {
 					day: "numeric",
@@ -209,7 +290,7 @@ function drawRow(
 		) {
 			const parts: string[] = [];
 			if (needsAttention) {
-				if (options.showPerformance) parts.push(text.health[health.state]);
+				if (options.showPerformance) parts.push(text.health(health));
 				parts.push(
 					new Intl.DateTimeFormat(text.locale, {
 						day: "numeric",
@@ -249,7 +330,12 @@ function drawRow(
 		if (!actualStart) {
 			const end = finish + day;
 			add("actual marker", end, end, completion);
-		} else if (start !== undefined && start <= finish && actualStart.length === actualEnd?.length) {
+		} else if (
+			!options.nativeActualIds?.has(row.dataset.scheduleKey ?? "") &&
+			start !== undefined &&
+			start <= finish &&
+			actualStart.length === actualEnd?.length
+		) {
 			add("actual", start, finish + day, completion);
 		}
 		return;
@@ -257,7 +343,8 @@ function drawRow(
 	if (actualStart && (start === undefined || actualStart.length !== cutoff?.length)) return;
 	const started = start !== undefined && start <= asOf;
 	if (started && options.showActual) {
-		add("actual open", start, boundary, label(true));
+		if (!options.nativeActualIds?.has(row.dataset.scheduleKey ?? ""))
+			add("actual open", start, boundary, label(true));
 	} else if (!started && options.showActual) {
 		const anchor = scheduleMinute(plannedStart);
 		const due = scheduleMinute(plannedEnd);

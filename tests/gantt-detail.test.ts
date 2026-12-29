@@ -249,7 +249,7 @@ describe("Gantt detail inspector layout (P1-T7)", () => {
 			trackingProperties: { actualStart: "note.actual_start", forecastEnd: "note.forecast" },
 		});
 		const summary = h.host.querySelector(".unimian-gantt-detail__summary")?.textContent;
-		expect(summary).toContain("At risk");
+		expect(summary).toContain("Late start");
 		expect(summary).toContain("vs baseline");
 		expect(summary).toContain("start +2d");
 		expect(summary).toContain("No forecast finish");
@@ -513,7 +513,7 @@ describe("Gantt detail inspector layout (P1-T7)", () => {
 		expect(h.host.querySelector<HTMLInputElement>('[aria-label="Finish"]')?.disabled).toBe(true);
 	});
 
-	it("uses Indonesian for inspector headings, prompts, and section names", () => {
+	it("uses local inspector copy with English schedule performance labels", () => {
 		const h = mount(task(), {
 			schedule: {
 				input: { ...schedule, indonesian: true, actualStart: "2026-03-04", progress: 60 },
@@ -522,12 +522,11 @@ describe("Gantt detail inspector layout (P1-T7)", () => {
 			trackingProperties: { actualStart: "note.actual_start", forecastEnd: "note.forecast" },
 			openSections: new Set(),
 		});
-		expect(h.host.textContent).toContain("Berisiko");
+		expect(h.host.textContent).toContain("Late start");
 		expect(h.host.textContent).toContain("Tidak ada prakiraan selesai");
-		expect(h.host.textContent).toContain("Kinerja");
+		expect(h.host.textContent).toContain("Schedule performance");
 		expect(h.host.textContent).toContain("dibanding baseline");
 		expect(h.host.textContent).not.toContain("No forecast finish");
-		expect(h.host.textContent).not.toContain("Performance");
 	});
 
 	it("names no reference without a baseline and keeps Indonesian counts unpluralized", () => {
@@ -539,7 +538,7 @@ describe("Gantt detail inspector layout (P1-T7)", () => {
 			dependencyInfo: () => ({ blocks: [], conflicts: 2, incomplete: 0 }),
 		});
 		expect(h.host.querySelector(".unimian-gantt-detail__health")?.textContent).toBe(
-			"○Tanpa baseline",
+			"○No baseline finish",
 		);
 		const headings = [...h.host.querySelectorAll("summary")].map((node) => node.textContent);
 		expect(headings).toContain("Dependensi · 2 konflik");

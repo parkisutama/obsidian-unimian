@@ -1,5 +1,32 @@
 # Current handoff
 
+## 2026-12-29 — Gantt fork integration
+
+Ubuntu, branch `feat/gantt-packages`, base `6ee847f7cf311172484b5c640307df0d71aba06f`
+with local integration changes. The branch has no remote counterpart. The maintainer authorized
+preserving local `.gitignore` and `skills/` work and pushing a separate branch in the chart fork.
+The Unimian working tree was neither committed nor deployed.
+
+- Pushed [chart extensions][chart-extensions] with progress drag, percentage labels and an
+  optional secondary range API. Unimian pins fork commit
+  `873cb4453946fab968050f058839487991c1bf14` in `package.json` and the lockfile. On a future
+  upstream sync, update the extensions branch, verify it, rebuild its package and pin the
+  new artifact commit after a frozen install check.
+- Unimian maps observed Actual ranges to secondary bars and saves edits through its existing
+  date grant. Baseline, forecast, milestone markers and drawing an empty Actual range still use
+  the Unimian overlay. Schedule performance labels use English and the existing date evidence.
+- Fork type checking, `vitest run` (675/675) and the Vite library build passed in isolation.
+  The pinned GitHub package passed `pnpm install --frozen-lockfile --ignore-scripts
+  --ignore-pnpmfile` in a clean temporary checkout. The installed bundle matched the build.
+- Unimian type checking, Biome, ESLint, focused Markdown lint and `vitest run --configLoader
+  runner --maxWorkers=4` (1059/1059) passed using the clean fork install. After adding the
+  missing SPDX header to the phase rollup re-export, conformance (20/20), production build
+  and artifact verification passed.
+- Native Obsidian acceptance is pending. Next owner is the Ubuntu integrator for visual and
+  interaction checks on a recorded code commit, including narrow bars and touch input.
+
+[chart-extensions]: https://github.com/parkisutama/gantt-chart/tree/unimian/chart-extensions
+
 ## 2026-12-26 — Gantt package implementation, in progress
 
 Ubuntu, branch `feat/gantt-packages`, code at `948ff1b` plus the commit with this note. Nothing pushed

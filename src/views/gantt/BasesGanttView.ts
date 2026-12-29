@@ -45,7 +45,7 @@ import type { GanttOptions } from "./options";
 import { editableScheduleFields, ganttRequestedProperties, readGanttOptions } from "./options";
 import { mountScheduleHover, scheduleLegend } from "./scheduleReport";
 import { scheduleText } from "./scheduleText";
-import { mountScheduleTracks, scheduleRangeHandler } from "./scheduleTracks";
+import { mountScheduleTracks, nativeActualBars, scheduleRangeHandler } from "./scheduleTracks";
 import { mapSnapshotsToGanttTasks } from "./taskMapping";
 import { GanttToolbar } from "./toolbar";
 import { GanttWriteBack } from "./writeBack";
@@ -381,6 +381,11 @@ export class BasesGanttView extends BasesView {
 		// instead of failing after the drag.
 		const writable = (property: string | null): property is string =>
 			property !== null && !property.startsWith("formula.");
+		const canEditProgress =
+			editable &&
+			options.allowProgress &&
+			writable(options.progress) &&
+			Boolean(this.mutations.property);
 		const canAddTask =
 			editable &&
 			options.allowTaskCreate &&
@@ -538,11 +543,7 @@ export class BasesGanttView extends BasesView {
 					editable && options.allowMove && writable(options.start) && Boolean(this.mutations.date),
 				canEditEnd:
 					editable && options.allowResize && writable(options.end) && Boolean(this.mutations.date),
-				canEditProgress:
-					editable &&
-					options.allowProgress &&
-					writable(options.progress) &&
-					Boolean(this.mutations.property),
+				canEditProgress,
 				canEditDependencies:
 					editable &&
 					options.allowLinkDelete &&
@@ -608,13 +609,48 @@ export class BasesGanttView extends BasesView {
 					writer.onExactDateUpdate(taskId, boundary, type),
 				onRemoveDependency: removeDependency,
 			});
+		const { actualStart, actualEnd } = tracking;
+		const mayEditActual =
+			dual &&
+			editableFields.has("actualStart") &&
+			editableFields.has("actualEnd") &&
+			Boolean(actualStart && actualEnd && actualStart !== actualEnd) &&
+			scheduleTypes.actualStart === "date" &&
+			scheduleTypes.actualEnd === "date";
+		const today = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+			.toISOString()
+			.slice(0, 10);
+		const actualBars = dual
+			? nativeActualBars(
+					trackSchedules,
+					tracking.showPerformance,
+					today,
+					(id) => mayEditActual && !phaseIds.has(id),
+				)
+			: undefined;
+		const nativeActualIds = new Set(Object.keys(actualBars ?? {}));
+		const saveActualRange = (id: string, start: string, end: string): void => {
+			if (this.currentOptions === options && actualStart && actualEnd && end <= today)
+				void writer.onActualRange(id, actualStart, start, actualEnd, end);
+		};
 		const model: GanttChartModel = {
 			tasks: chartTasks,
 			unscheduledCount: mapped.unscheduled.length,
 			rowHeight: options.rowHeight,
 			props: {
 				defaultScale: options.scale,
-				...(dual ? { barHeight: 26 } : {}),
+				...(dual
+					? {
+							barHeight: 26,
+							secondaryBars: actualBars,
+							onSecondaryBarChange: (id, dates) => {
+								if (!actualBars?.[id]?.editable) return;
+								const start = writeGanttDate(dates.startDate, "date", "start");
+								const end = writeGanttDate(dates.endDate, "date", "end");
+								if (start && end) saveActualRange(id, start, end);
+							},
+						}
+					: {}),
 				rowHeight: options.rowHeight,
 				readOnly: options.readOnly,
 				hierarchy: options.phases,
@@ -645,11 +681,9 @@ export class BasesGanttView extends BasesView {
 					editable && options.allowMove && writable(options.start) && Boolean(this.mutations.date),
 				allowResize:
 					editable && options.allowResize && writable(options.end) && Boolean(this.mutations.date),
-				allowProgressChange:
-					editable &&
-					options.allowProgress &&
-					writable(options.progress) &&
-					Boolean(this.mutations.property),
+				allowProgressChange: canEditProgress,
+				showProgressLabel: options.showProgress,
+				editProgressOnBar: options.showProgress && canEditProgress,
 				allowLinkCreate:
 					editable &&
 					options.allowLinkCreate &&
@@ -705,29 +739,18 @@ export class BasesGanttView extends BasesView {
 		if (tracking.enabled)
 			this.clearTracks = mountScheduleTracks(this.containerEl, trackSchedules, {
 				...tracking,
-				showProgress: options.showProgress,
+				showProgress: false,
+				nativeActualIds,
 				showForecast: dual && tracking.showForecast,
 				taskNames,
 			});
-		const { actualStart, actualEnd } = tracking;
-		if (
-			dual &&
-			editableFields.has("actualStart") &&
-			editableFields.has("actualEnd") &&
-			actualStart &&
-			actualEnd &&
-			actualStart !== actualEnd &&
-			scheduleTypes.actualStart === "date" &&
-			scheduleTypes.actualEnd === "date"
-		) {
-			const phases = new Set(chartTasks.map((task) => task.parentId));
+		if (mayEditActual) {
 			const allowed = new Map(
-				[...mapped.schedules].filter(([id, input]) => !phases.has(id) && !input.milestone),
+				[...mapped.schedules].filter(
+					([id, input]) => !nativeActualIds.has(id) && !phaseIds.has(id) && !input.milestone,
+				),
 			);
-			this.clearGestures = mountActualGestures(this.containerEl, allowed, (id, start, end) => {
-				if (this.currentOptions === options && allowed.has(id))
-					void writer.onActualRange(id, actualStart, start, actualEnd, end);
-			});
+			this.clearGestures = mountActualGestures(this.containerEl, allowed, saveActualRange);
 		}
 		if (this.activeScale === null) this.activeScale = options.scale;
 		else if (this.activeScale !== options.scale) {

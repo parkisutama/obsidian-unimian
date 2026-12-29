@@ -167,8 +167,8 @@ importers:
   .:
     dependencies:
       '@jaeungkim/gantt-chart':
-        specifier: 1.7.0
-        version: 1.7.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: github:parkisutama/gantt-chart#873cb4453946fab968050f058839487991c1bf14
+        version: https://codeload.github.com/parkisutama/gantt-chart/tar.gz/873cb4453946fab968050f058839487991c1bf14(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       fullcalendar:
         specifier: ^7.1.0
         version: 7.1.0(temporal-polyfill@1.0.5)
@@ -645,8 +645,9 @@ packages:
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
 
-  '@jaeungkim/gantt-chart@1.7.0':
-    resolution: {integrity: sha512-mqjMlNWYpqQ7EAys4bI5vWXAr5nIOtNr3ZPA1l3yMDVTPl4l2FiEZmycOldm6tKcEnDQDUdOQ0JT1eA/9XQAtg==}
+  '@jaeungkim/gantt-chart@https://codeload.github.com/parkisutama/gantt-chart/tar.gz/873cb4453946fab968050f058839487991c1bf14':
+    resolution: {gitHosted: true, integrity: sha512-SpwSMk5Da9FKN//ApCUgRYdaAiG2SwqhpBY+Q0JutdD858oPr58zys1XQnCkLNL+kB+ZrfR1oh06Gdgtc0xoqw==, tarball: https://codeload.github.com/parkisutama/gantt-chart/tar.gz/873cb4453946fab968050f058839487991c1bf14}
+    version: 1.7.0
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
@@ -2848,7 +2849,7 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
-  '@jaeungkim/gantt-chart@1.7.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@jaeungkim/gantt-chart@https://codeload.github.com/parkisutama/gantt-chart/tar.gz/873cb4453946fab968050f058839487991c1bf14(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)

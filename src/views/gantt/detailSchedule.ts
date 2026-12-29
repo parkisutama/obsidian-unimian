@@ -286,11 +286,14 @@ export function renderHealthSummary(props: HealthSummaryProps): ComponentChild {
 				{ class: "unimian-health-shape", "data-signal": health.signal, "aria-hidden": "true" },
 				healthShape(health.signal),
 			),
-			h("strong", null, props.text.health[health.state]),
-			health.state === "no-baseline" ? null : h("span", null, props.text.labels.vsBaseline),
+			h("strong", null, props.text.health(health)),
 			variance === undefined
 				? null
-				: h("span", null, `${varianceLabel} ${props.text.variance(variance, health.unit)}`),
+				: h(
+						"span",
+						null,
+						`${varianceLabel} ${props.text.variance(variance, health.unit)} ${labels.vsBaseline}`,
+					),
 		),
 		props.statusDate
 			? h(
