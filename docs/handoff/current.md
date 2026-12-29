@@ -6,11 +6,14 @@ Ubuntu, branch `feat/gantt-packages`. Nothing pushed. Build of `10e4805` deploye
 desktop vault with their approval for native checks. The previous build is backed up in that vault's
 configuration folder.
 
-- Merged 20 of 27 tasks: all of package 1, P2-T1 to T6, P3-T1, T2, T4 and T5. The fork integration
+- Merged 21 of 27 tasks: all of package 1, P2-T1 to T7, P3-T1, T2, T4 and T5. The fork integration
   below is committed as `00d4bf2` and P2-T2 as `75510c4`: 1063/1063 tests in 74 files.
 - Reviewed and held in worktrees until package 2 is complete: P3-T3a (`sub-d6d000e422a0`) and P3-T6
   (`sub-f909402800ab`, built on T3a). Both predate the fork, so retest them when merging.
-- In progress: P2-T7. Keep automatic shifts off until P3-T7 adds the confirmation.
+- P2-T7 merged as `4be6305`: 1109/1109 tests in 74 files, production build, artifact verification and
+  conformance (20/20) passed. This build is not deployed.
+- In progress: P2-T8 (`sub-d71db5ac440a`) and, for development only, P3-T3b (`sub-9eb5dc51d7ac`, built
+  on T3a). Keep automatic shifts off until P3-T7 adds the confirmation.
 - The maintainer approved moving the fork's actual caption beside the bar. P2-T6 merged as `3bb56d4`.
 - Native Obsidian checks still open: both themes with a red and a green category, narrow pane,
   popout, keyboard only, all scales, scrolling, phase drag with a finish-only milestone, milestone
