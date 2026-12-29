@@ -282,12 +282,15 @@ Keep all test data in the disposable vault.
   Expected: the small menu opens for the mapped choices, preselects the implied writable type, and
   disables any unmapped, non-note or shared-property type with an explanation. A one-type mapping
   saves without a menu.
+
 - [ ] **No date side effects.** Setup: use a successor with planned dates and a relation property.
   Action: add and then remove a relation. Expected: each relation operation changes only that
   relation property; Start and End remain unchanged, including for FS.
+
 - [ ] **Remove from an arrow.** Setup: put one relation on a pair and then two different relation
   types on another pair. Action: remove each arrow. Expected: one relation is removed directly;
   the pair with two relations opens a menu with only the existing types and no preselection.
+
 - [ ] **Keep a sibling relation.** Setup: `Successor Remove` depends on
   `Predecessor Remove` by both FS and FF. Action: remove the FF relation from the inspector.
   Expected: only the FF property changes; the FS link remains.
@@ -312,6 +315,7 @@ Keep all test data in the disposable vault.
 - [ ] **Remove from the inspector.** Setup: put FS and FF relations on `Successor Inspector`, and
   filter `Predecessor Hidden` out of the Base. Action: remove the listed FF relation in the
   inspector. Expected: exactly FF is removed and FS remains.
+
 - [ ] **Refused second line.** Setup: add one relation between `Predecessor Pair` and
   `Successor Pair`. Action: try to draw a second type between the same pair. Expected: the chart
   refuses the second line. Add the second type through the successor's note properties and

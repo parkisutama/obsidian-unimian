@@ -92,6 +92,7 @@ Concrete, already-in-tree pieces this view builds on instead of re-implementing:
 ### 5.1 Pinned state: plugin data, scoped per Base file, rename-safe
 
 - **Not a note property.** Pin state is exclusive to this view and must never touch frontmatter.
+
 - Stored in the plugin's own `data.json` (via `loadData()`/`saveData()`, the same mechanism
   `UnimianSettings` already uses — `src/main.ts:132`), under a new namespace:
 
@@ -105,6 +106,7 @@ Concrete, already-in-tree pieces this view builds on instead of re-implementing:
   and not in another — each `.base` path is its own key. (Decided over "global per vault" and
   "per view instance": per-Base is granular enough for the exclusive-to-this-view intent without
   the fragility of keying on a view/block instance id that Bases does not stably expose.)
+
 - **Implementation note (2026-09-22): no public API gives a `BasesView` its own `.base` file
   path** (checked `BasesView`/`QueryController`/`BasesViewConfig`/`BasesViewFactory` in
   `obsidian.d.ts`). `src/views/sticky-note/ownerBaseFile.ts` finds it through only public API:
@@ -114,10 +116,12 @@ Concrete, already-in-tree pieces this view builds on instead of re-implementing:
   `Foo.base`'s — accepted as a real, stable scope one level up from ideal in that one case,
   rather than reaching for an undocumented internal property (this project already avoids that
   pattern elsewhere — see `backlinks.ts`'s public `resolvedLinks` choice).
+
 - **Rename safety.** The plugin listens to `vault.on('rename', ...)` and, on every rename event,
   rewrites any matching **note path** across all `pinnedByBase` entries, and any matching
   **Base file path** as a `pinnedByBase` key — so moving/renaming either side of the mapping does
   not silently drop a pin.
+
 - A note or Base file that no longer exists (deleted, not renamed) can be pruned lazily on next
   load rather than tracked reactively — a stale pinned-path is harmless (it simply never
   matches an entry) so eager cleanup is not required for correctness.
