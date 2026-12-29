@@ -2,7 +2,9 @@
 
 ## 2026-12-29 — Gantt package 1 code complete
 
-Ubuntu, branch `feat/gantt-packages`. Nothing pushed or deployed.
+Ubuntu, branch `feat/gantt-packages`. Nothing pushed. Build of `10e4805` deployed to the maintainer's
+desktop vault with their approval for native checks. The previous build is backed up in that vault's
+configuration folder.
 
 - Merged 20 of 27 tasks: all of package 1, P2-T1 to T6, P3-T1, T2, T4 and T5. The fork integration
   below is committed as `00d4bf2` and P2-T2 as `75510c4`: 1063/1063 tests in 74 files.
