@@ -18,3 +18,8 @@ peerDependencyRules:
 
 # Ask before installing a version younger than the minimum release age; never exclude it silently.
 minimumReleaseAgeStrict: true
+
+# @microsoft/eslint-plugin-sdl pins eslint-plugin-n 17, whose minimatch 9 has two advisories without a
+# 9.x fix (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). Remove this once it accepts a newer release.
+overrides:
+  "eslint-plugin-n@17>minimatch": ^11.0.8
