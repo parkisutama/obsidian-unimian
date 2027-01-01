@@ -1,5 +1,7 @@
 # AGENTS.md — Unimian
 
+Use the [Univeritas engineering standard](https://github.com/parkisutama/obsidian-univeritas/blob/main/docs/obsidian-plugin-engineering-standard.md) for shared tooling, quality gates and releases. Follow the local rules below for product constraints and contributor responsibilities.
+
 ## Project Context & Identity
 
 You are an expert TypeScript developer and Obsidian API specialist assisting in the development of **Unimian**, an Obsidian Community Plugin.
@@ -7,7 +9,7 @@ Unimian is a task-management-agnostic view enrichment plugin for Obsidian Bases.
 
 ### Core Philosophy
 
-- **Read-Only / Agnostic:** The plugin visualizes existing frontmatter data. It does NOT enforce schemas, manage task states, or create task hierarchies.
+- **Read-only by default.** Views may write only as described in the [view write access decision](docs/architecture/view-write-access.md). Do not impose a task schema, manage task states or create task hierarchies.
 - **View Enrichment Only:** All logic related to task creation, quick capture, natural language date parsing, and recurrence algorithms has been intentionally stripped from the original codebase. Do not reintroduce them.
 
 ## Codebase Lineage & Architecture
@@ -87,3 +89,10 @@ Releases follow the workspace engineering standard. The human release gate is me
     4. Leave `Decision: pending`. Only the maintainer sets `approved`.
 - When `minAppVersion` changes, add `"<next version>": "<new minAppVersion>"` to `versions.json` in the Release PR. `pnpm run verify` fails until it is there.
 - A patch release needs no release record; the Release PR description is enough.
+
+## Development routing
+
+For development, audit and review requests, use the local stage and prompt map in `skills/univeritas-route/SKILL.md`.
+Choose one method from the requested outcome and existing evidence. Preserve this plugin's constraints.
+For shared tooling changes and outstanding findings, consult the [Univeritas quality roadmap](https://github.com/parkisutama/obsidian-univeritas/blob/main/docs/quality-roadmap.md#repository-handoff).
+Respect explicit limits such as “review saja”. A prompt cue does not authorize merging, publishing or recording an owner's decision.

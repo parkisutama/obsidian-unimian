@@ -1,30 +1,7 @@
 {
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-	"vcs": {
-		"enabled": true,
-		"clientKind": "git",
-		"useIgnoreFile": true
-	},
+	"extends": ["./conformance/biome-base.jsonc"],
 	"files": {
 		"includes": ["**", "!pnpm-lock.yaml", "!tests/fixtures/css-merge", "!skills"]
-	},
-	"formatter": {
-		"indentStyle": "tab",
-		"lineWidth": 100
-	},
-	// rumdl owns Markdown.
-	"markdown": {
-		"formatter": {
-			"enabled": false
-		},
-		"linter": {
-			"enabled": false
-		}
-	},
-	"linter": {
-		"enabled": true,
-		"rules": {
-			"preset": "recommended"
-		}
 	}
 }

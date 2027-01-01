@@ -5,7 +5,7 @@ name: Release
 # prefix) and the GitHub release, and the jobs below build and attach the plugin files.
 #
 # Pull requests opened with the default token do not start other workflows. Set the repository
-# secret RELEASE_TOKEN (a token with contents and pull-request write access) to have CI run on the
+# secret RELEASE_TOKEN (contents, issues and pull requests: write) to have CI run on the
 # Release PR by itself; without it, push a commit to the Release PR or close and reopen it.
 on:
   push:
@@ -13,19 +13,27 @@ on:
   # Rebuilds the Release PR on demand, for example after closing a stale one.
   workflow_dispatch:
 
+concurrency:
+  group: release-${{ github.ref }}
+  # Never interrupt attachment of assets to an already published tag.
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
   release-please:
     name: Release PR
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: write
       pull-requests: write
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
       - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
@@ -41,6 +49,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      - name: Check the released commit
+        env:
+          RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$GITHUB_SHA" = "$RELEASE_SHA"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           run_install: false
@@ -55,6 +72,7 @@ jobs:
         run: |
           manifest=$(node -p "require('./manifest.json').version")
           echo "tag=${TAG_NAME} manifest=${manifest}"
+          [[ "$TAG_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "${TAG_NAME}" = "${manifest}"
       - run: pnpm run verify
       - name: Package the plugin folder

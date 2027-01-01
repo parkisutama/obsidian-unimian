@@ -1,5 +1,9 @@
 # Current handoff
 
+## 2027-01-02 — Univeritas tooling candidate
+
+On Linux, branch `chore/univeritas-standard` has uncommitted changes based on `bda4f948637168deac45339e91c1c478719a5728`. Shared pins, active Obsidian lint, workflow updates and CSS positioning passed frozen offline installation with scripts disabled, `pnpm peers check`, `pnpm audit --audit-level high` and `pnpm run verify` (1,227 tests, 22 conformance checks, 54 ESLint warnings). The maintainer owns review and native acceptance of virtual scrolling and Sticky Note masonry. No vault deployment, push or release. Record a new tested SHA after integration.
+
 ## 2026-12-29 — Gantt packages 1 to 3 code complete
 
 Ubuntu, branch `feat/gantt-packages`. Nothing pushed. Build of `a497b7d` deployed to the maintainer's

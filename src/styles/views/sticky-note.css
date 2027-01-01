@@ -29,7 +29,9 @@
 }
 
 .unimian-sticky-note-grid {
-	/* position: relative and an explicit pixel height are set by masonry.ts at runtime, sized to
+	position: relative;
+	height: 0;
+	/* masonry.ts sets the height at runtime, sized to
 	 * the tallest column so the scroll container's scrollHeight is correct. */
 	width: 100%;
 	margin-bottom: var(--size-4-4);
@@ -39,6 +41,10 @@
 	 * `.is-ready` is added once, after the first relayout completes. */
 	opacity: 0;
 	transition: opacity 0.15s ease;
+}
+
+.unimian-sticky-note-grid > .unimian-masonry-item {
+	position: absolute;
 }
 
 .unimian-sticky-note-grid.is-ready {

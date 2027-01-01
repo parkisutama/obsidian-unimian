@@ -130,3 +130,13 @@
 .planner-drag-over {
 	opacity: 0.7;
 }
+
+.unimian-virtual-linear-content {
+	position: relative;
+}
+
+.unimian-virtual-linear-content > * {
+	position: absolute;
+	left: 0;
+	right: 0;
+}

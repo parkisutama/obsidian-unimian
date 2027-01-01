@@ -1,5 +1,7 @@
 # Contributing
 
+The [Univeritas engineering standard](https://github.com/parkisutama/obsidian-univeritas/blob/main/docs/obsidian-plugin-engineering-standard.md) defines the shared commands, quality gates and release process.
+
 ## Setup
 
 Requirements:
@@ -51,7 +53,7 @@ The copy is refused unless the folder is named `unimian` and its parent `plugins
 
 ## Checks
 
-Run the full local quality gate before opening a pull request:
+Run the fast local checks before committing:
 
 ```bash
 pnpm run check
@@ -63,13 +65,13 @@ The gate runs TypeScript `--noEmit`, Biome (lint and format), Obsidian ESLint ru
 pnpm run fix
 ```
 
-CI runs the full gate, which you can run locally with the same command:
+Run the full gate before pushing. CI runs this command too:
 
 ```bash
 pnpm run verify
 ```
 
-That command runs the same lint and typecheck steps, runs the tests with coverage thresholds (`pnpm run test:coverage`), creates a production build, and verifies that `main.js`, `manifest.json`, and `styles.css` exist in `dist/`, are non-empty, and start with the license banner defined in `scripts/license-banner.mjs`. The production build also fails when it bundles an npm package version that `THIRD_PARTY_NOTICES.md` does not list.
+That command runs the same lint and typecheck steps, runs the tests with coverage thresholds (`pnpm run test:coverage`), creates a production build, checks the three artifacts in `dist/`, verifies the bundle banners and version metadata, and runs conformance. The production build also fails when it bundles an npm package version that `THIRD_PARTY_NOTICES.md` does not list.
 
 ## Tests
 
@@ -104,7 +106,7 @@ request title and commits. All three are required by the `main` branch protectio
 ## Commits and pull requests
 
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/) with these types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert`. A hook checks the message, and CI checks it again.
-- Work on a short-lived branch and open a pull request. `main` accepts changes only through a pull request with green checks.
+- Follow [GitHub Flow](https://docs.github.com/en/get-started/using-github/github-flow). Work on a short-lived branch, open a pull request and respond to review. `main` accepts changes only through a pull request with green checks.
 - Pull requests are squash-merged, so the **pull request title** becomes the commit on `main`. Write it as a Conventional Commit: `feat` and `fix` appear in the changelog and decide the next version.
 - The pre-commit hook runs `pnpm run check`. Run `pnpm run verify` before pushing; CI runs the same command.
 - Review comments use [Conventional Comments](https://conventionalcomments.org/) labels such as `issue`, `suggestion`, `question`, and `nitpick`.
