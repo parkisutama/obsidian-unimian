@@ -233,3 +233,98 @@ Bubblewrap, prlimit, timeout, and unshare provide the validation boundary. Targe
 2. Resolve the remaining transitive Vite, fast-uri, and minimatch advisories through supported dependency updates; do not add overrides before proving the owning direct-package path.
 3. Keep preview behavior unchanged. Request native Windows testing only at a coherent later checkpoint, with exact SHA and dummy-vault steps.
 4. Do not merge the remediation PR, force-push, tag, publish, manually bump the plugin version, or merge Release PR #14.
+
+## 2027-01-01 — Optional Unitie metadata in Swimlane
+
+Linux desktop, main at 6c1507e2e310ba4946926474b4695080e5721457 plus local
+Swimlane integration changes. The changes have not been committed or pushed.
+Existing local .gitignore and skills changes were preserved.
+
+- The optional Unitie API v1 supplies ordered column options, labels, descriptions,
+  and colors. Existing Bases entries, actual groups outside the dictionary,
+  saved column order, and fallback colors remain available.
+- TypeScript, Biome and ESLint on changed files, the production build, and
+  Vitest (1,205 tests in 76 files) passed.
+- Builds of Unitie and Unimian were installed in Univault and reloaded in
+  Obsidian 1.16.2. A synthetic Base verified dictionary headers, actual
+  unlisted values, empty active columns, and fallback when the provider API
+  was simulated as unavailable. The fixture was removed and runtime state
+  restored. Prior plugin artifacts are in /tmp/unitie-native-backup.
+- Next owner: maintainer. No release action was taken. Mobile and theme
+  variants were not checked in this run.
+
+## 2027-01-01 — Unitie and Map in progress
+
+Ubuntu, feat/unitie-map, base d86c4c615a07c9a59ea897746a104486327bbd3d with local changes.
+Existing Swimlane work retained. No release or deployment.
+
+### Verification and next owner
+
+- Fast-forwarded main from 6c1507e to d86c4c615a07c9a59ea897746a104486327bbd3d
+  after git fetch --no-tags origin main. Tested the uncommitted working tree on
+  feat/unitie-map over that SHA. No standalone code commit yet.
+- Replaced Pretty Properties with optional Unitie v1 and added read-only Map.
+  npm view confirmed stable Leaflet 1.9.4 and @types/leaflet 1.9.23.
+  Installed via pnpm add --ignore-scripts --save-exact, types as dev only.
+- pnpm run verify could not lock the read-only engine store. Direct tsc --noEmit,
+  ESLint, Biome on project sources/tests/scripts and changed configuration,
+  rumdl on changed Markdown, node scripts/run-vitest.mjs --coverage (1210/1210),
+  production esbuild and node scripts/verify-build-artifacts.mjs passed.
+  Unscoped Biome flags two pre-existing files under skills/, left untouched.
+  node --test conformance/standard.test.mjs passed 20/20 with a temporary Git
+  index reflecting added/deleted files. git diff --check passed.
+- Next owner is the maintainer for native acceptance after a code checkpoint.
+  Check desktop/mobile, light/dark, popouts, online tile attribution and loading,
+  coincident note menu, Unitie reload and fallback across views. Leaflet mount
+  was tested in happy-dom only. No vault deployment, push or release.
+
+### 2027-01-01 — Map review and regression coverage
+
+Ubuntu, feat/unitie-map, tested local changes over d86c4c615a07c9a59ea897746a104486327bbd3d.
+Fetch and fast-forward reported up to date. Cluster colors follow matching
+Unitie options and fall back to the theme accent on disagreement. Fit now
+waits for a visible pane and permits zoom 0. Popouts use pointer capture
+for pan and disable Shift-box zoom.
+
+- Map tests reproduced the missing color, hidden fit and foreign-document
+  drag issues before the fixes. Eight Map tests passed after the fixes.
+- tsc --noEmit, ESLint on Map, Biome on src/tests/scripts, node scripts/run-vitest.mjs
+  (1213/1213), production esbuild and artifact verification passed.
+- Next owner is the maintainer for native review. Verify touch and popout pan,
+  hidden-to-visible sizing and online tile behavior. No commit or deployment.
+
+### 2027-01-01 — Color guidance cleanup and gate rerun
+
+Ubuntu, feat/unitie-map, local changes over d86c4c615a07c9a59ea897746a104486327bbd3d. No commit or deployment.
+
+- AGENTS.md and three specs no longer direct work to Pretty Properties.
+- tsc --noEmit, Biome (errors), ESLint, Vitest without coverage (1213/1213),
+  production build, artifact verification, conformance (20/20, temporary index)
+  and git diff --check passed.
+- Next owner is the maintainer: code checkpoint commit, then native acceptance.
+
+### 2027-01-01 — Native Map acceptance in Univault (desktop)
+
+Ubuntu, Obsidian 1.16.2, build of 630e71a plus the uncommitted tile style fix.
+
+- Found and fixed: Obsidian image rules collapsed OSM tiles to zero width and
+  rounded their corners. tests/map-styles.test.ts failed on the old CSS.
+  tsc, Biome (errors), Vitest (1214/1214), build and artifact verification passed.
+- Passed natively: coordinates and skipping, cluster colors, cluster menu labels,
+  marker opens note, tiles and attribution, dark theme, hidden tab then return,
+  popout mouse pan (synthetic Electron input). Unitie fallback was only simulated
+  by clearing the view snapshot.
+- Open: "ResizeObserver loop completed with undelivered notifications" appears
+  when the plugin reloads with a Map tab open.
+- Not checked: touch and mobile, real Unitie reload or disable, opening a note
+  from the cluster menu, fallback in other views.
+- Univault keeps the new build and the folder "Unimian Map QA (sementara)".
+  Previous plugin artifacts: /tmp/unimian-prev.BaUi2d.
+- Next owner is the maintainer. No push or release.
+
+### 2027-01-01 — Publish to main
+
+Ubuntu, feat/unitie-map at ce06ad4 (Vitest 1214/1214 in the pre-commit hook).
+The maintainer asked for push, merge to main and release-please. This supersedes
+the earlier "no push" notes. Skills are vendored on chore/vendor-skills.
+Next owner is the maintainer for merging the Release PR.

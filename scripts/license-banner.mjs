@@ -36,6 +36,13 @@ export const THIRD_PARTY_COMPONENTS = [
 		packages: ["fullcalendar", "@full-ui/headless-calendar", "temporal-polyfill", "temporal-utils"],
 	},
 	{
+		name: "Leaflet",
+		license: "BSD-2-Clause",
+		copyright: "Copyright (c) 2010-2023 Volodymyr Agafonkin, 2010-2011 CloudMade",
+		files: ["main.js"],
+		packages: ["leaflet"],
+	},
+	{
 		name: "Preact",
 		license: "MIT",
 		copyright: "Copyright (c) 2015-present Jason Miller",

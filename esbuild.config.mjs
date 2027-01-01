@@ -47,6 +47,7 @@ const FIRST_PARTY_CSS = [
 	"src/styles/views/gantt-controls.css",
 	"src/styles/views/gantt-shift-confirm.css",
 	"src/styles/views/sticky-note.css",
+	"src/styles/views/map.css",
 ].map((p) => path.resolve(p));
 
 // Merge first-party sources, imported CSS, and the Gantt Chart stylesheet (which nothing imports)

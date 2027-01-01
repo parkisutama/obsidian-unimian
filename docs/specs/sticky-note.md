@@ -44,7 +44,7 @@ and §6.
    excerpt. See §5.4 for the excerpt/truncation rules, title-dedup, and `.base`/`.canvas`
    special-casing (never raw-dumped as YAML/JSON text).
 3. **Color.** Resolved per card via the existing `resolveColor()`
-   (`src/platform/colors/ColorResolver.ts`) — explicit property → Pretty Properties → valueStyles
+   (`src/platform/colors/ColorResolver.ts`) — explicit property → Unitie → valueStyles
    → deterministic fallback. No new color logic.
 4. **Pin-to-top.** A plugin-level, per-Base pinned set (§5.1) that visually sorts pinned cards
    into their own "Pinned" section above "Others" (matching the reference screenshot's grouping),

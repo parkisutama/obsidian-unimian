@@ -150,7 +150,7 @@ actual work as a solid separate track and the remaining forecast as a dashed ext
 work end the observed segment at the cutoff with an open cap. Show a forecast marker alone if work
 has not started. Include visible tracks in the timeline extent. Offer independent track toggles.
 
-Use labels, line patterns and signed values alongside theme variables and Pretty Properties colors.
+Use labels, line patterns and signed values alongside theme variables and Unitie colors.
 At narrow widths move comparison columns into the keyboard-accessible detail panel. Keep the
 reference, raw dates, variances and any missing-data explanations available there. Show dependency
 conflicts separately from schedule performance. A late finish can occur without a dependency conflict.

@@ -35,7 +35,11 @@ import { type ScheduleField, validateScheduleEdit } from "../../core/gantt/sched
 import { withScheduleCutoff } from "../../core/gantt/scheduleTracking";
 import type { ShiftPlan } from "../../core/gantt/shiftPlan";
 import { buildTaskFacts, type TaskFacts } from "../../core/gantt/taskFacts";
-import { resolvePrettyPropertiesColor } from "../../integrations/PrettyPropertiesAdapter";
+import {
+	resolveUnitieColor,
+	type UnitieSnapshot,
+	watchUnitie,
+} from "../../integrations/UnitieAdapter";
 import type UnimianPlugin from "../../main";
 import {
 	computeRenderSignature,
@@ -119,6 +123,7 @@ function storedValue(value: NormalizedValue | undefined): unknown {
 
 export class BasesGanttView extends BasesView {
 	type = BASES_GANTT_VIEW_ID;
+	private unitie?: UnitieSnapshot;
 	private readonly runtime: ViewRuntime;
 	private readonly chart: GanttChartHost;
 	private readonly relations: RelationEditor;
@@ -142,7 +147,7 @@ export class BasesGanttView extends BasesView {
 	private reportedSameStartEnd: string | null = null;
 	private legacyOptionsChecked = false;
 	/** PERF-002: decides skip/css-only/full for repeated `onDataUpdated()` calls, reusing the same infrastructure Timeline's tests exercise. */
-	private readonly renderScheduler = new RenderScheduler();
+	private renderScheduler = new RenderScheduler();
 	/**
 	 * The `groupedData` reference from the last `onDataUpdated()` that actually reached this
 	 * decision (i.e. was not held by `echoGate`). Bases hands out a new array/group object every
@@ -190,6 +195,13 @@ export class BasesGanttView extends BasesView {
 	) {
 		super(controller);
 		this.runtime = new ViewRuntime(containerEl);
+		this.runtime.add(
+			watchUnitie(plugin.app, (snapshot) => {
+				this.unitie = snapshot;
+				this.renderScheduler = new RenderScheduler();
+				if (this.data?.groupedData) this.onDataUpdated();
+			}),
+		);
 		this.containerEl.addClass("unimian-gantt");
 		const toolbarEl = containerEl.createDiv();
 		this.legend = containerEl.createDiv();
@@ -347,13 +359,8 @@ export class BasesGanttView extends BasesView {
 					if (!category || !options.colorBy) return null;
 					const resolved = resolveColor({
 						categoryValue: category,
-						resolvePrettyPropertiesColor: (value) =>
-							resolvePrettyPropertiesColor(
-								this.runtime.win,
-								this.runtime.doc,
-								options.colorBy!.split(".").pop()!,
-								value,
-							),
+						resolveUnitieColor: (value) =>
+							resolveUnitieColor(this.unitie, this.runtime.doc, options.colorBy!, value),
 						valueStyleColor:
 							this.plugin.settings.valueStyles[options.colorBy]?.[category]?.color ?? null,
 					});

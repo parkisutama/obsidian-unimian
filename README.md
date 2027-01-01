@@ -2,7 +2,7 @@
 
 > **A focused, task-management-agnostic view enrichment plugin for Obsidian Bases.**
 
-Unimian adds Calendar, Swimlane, Gantt, and Timeline views directly into Obsidian Bases — without
+Unimian adds Calendar, Swimlane, Gantt, Timeline, Sticky Note, and Map views directly into Obsidian Bases — without
 any opinion about *how* you manage your tasks or which plugin you use for that. Your data model is
 yours. This plugin just gives you richer ways to look at it.
 
@@ -183,7 +183,7 @@ for comparison rules.
 ## Platform support
 
 Unimian is designed for Obsidian desktop and does not use Electron-only runtime APIs in the
-plugin source. Mobile support is enabled for beta testing, but complex Calendar, Swimlane, Gantt, and Timeline
+plugin source. Mobile support is enabled for beta testing, but complex Calendar, Swimlane, Gantt, Timeline, Sticky Note, and Map
 interactions may need platform-specific testing on Android and iOS.
 
 ---
@@ -345,3 +345,29 @@ bundled.
   and styling. Task status/priority workflows and unrelated property writes remain excluded.
 - The [Obsidian](https://obsidian.md/) team for building the Bases API.
 - [FullCalendar](https://fullcalendar.io/) projects.
+
+## Property colors and Map
+
+**Breaking change.** Unitie metadata API v1 replaces the Pretty Properties integration.
+Recreate the desired option colors in Unitie using the original property keys and stored values.
+Unimian does not import or modify your dictionaries. Unitie is optional. Without it, views keep
+their existing explicit colors, local styles or theme defaults. Objects and Property Presets
+have no direct adapter.
+
+Add **Map** to a Base and choose **Coordinates**. Use latitude followed by longitude,
+as text (`"-6.2, 106.8"`) or a two-item list (`[-6.2, 106.8]`). Select **Style by** to use
+a Unitie option's color, icon, display label and description. The stored value remains unchanged.
+Markers open the source notes. Only entries returned by Bases appear.
+
+Thanks to [Obsidian Maps](https://github.com/obsidianmd/obsidian-maps) for the property-driven
+map design, [WilliamsJack](https://github.com/obsidianmd/obsidian-maps/pull/65) for identifying
+the zero-coordinate regression, and [dominiquegerber](https://github.com/obsidianmd/obsidian-maps/pull/85)
+for the configurable clustering proposal.
+
+**Privacy.** The background is blank until you enable **Load OpenStreetMap tiles online**.
+Tile requests disclose your IP and the viewed area to the tile server. Use **Fit markers**
+to restore the extent. Grouping uses screen cells. Set cell size to zero to keep only
+coincident markers grouped. Select a group to open a note from its menu.
+
+A group keeps its marker border color when all member colors match. Groups with
+mixed colors use the theme accent and display the number of notes.

@@ -157,7 +157,7 @@ export class UnimianSettingTab extends PluginSettingTab {
 		new Setting(containerEl).setDesc(
 			"Bar colors for the Gantt view follow the same value styles as other views. " +
 				'Configure per-value colors in your data.json under "valueStyles", or install ' +
-				"the Pretty Properties plugin to assign colors directly in your notes.",
+				"Unitie to configure property colors in your dictionary.",
 		);
 	}
 
