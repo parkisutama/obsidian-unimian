@@ -321,3 +321,10 @@ Ubuntu, Obsidian 1.16.2, build of 630e71a plus the uncommitted tile style fix.
 - Univault keeps the new build and the folder "Unimian Map QA (sementara)".
   Previous plugin artifacts: /tmp/unimian-prev.BaUi2d.
 - Next owner is the maintainer. No push or release.
+
+### 2027-01-01 — Publish to main
+
+Ubuntu, feat/unitie-map at ce06ad4 (Vitest 1214/1214 in the pre-commit hook).
+The maintainer asked for push, merge to main and release-please. This supersedes
+the earlier "no push" notes. Skills are vendored on chore/vendor-skills.
+Next owner is the maintainer for merging the Release PR.
