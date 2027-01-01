@@ -2,7 +2,11 @@
 
 ## 2027-01-02 — Univeritas tooling candidate
 
-On Linux, branch `chore/univeritas-standard` has uncommitted changes based on `bda4f948637168deac45339e91c1c478719a5728`. Shared pins, active Obsidian lint, workflow updates and CSS positioning passed frozen offline installation with scripts disabled, `pnpm peers check`, `pnpm audit --audit-level high` and `pnpm run verify` (1,227 tests, 22 conformance checks, 54 ESLint warnings). The maintainer owns review and native acceptance of virtual scrolling and Sticky Note masonry. No vault deployment, push or release. Record a new tested SHA after integration.
+Ubuntu, branch `chore/univeritas-standard`. The tested code commit is `ea8306f7aabe685adc11459450c8eda4135e1434`.
+The regular checkout holds the shared skills, pins, lint rules, workflows, coverage floors and CSS positioning changes.
+Offline frozen install with scripts disabled, `pnpm peers check` and `pnpm run verify` passed with 1,227 tests, 24 conformance checks and 54 ESLint warnings.
+The earlier candidate audit passed at high severity. The maintainer owns review and native acceptance of virtual scrolling and Sticky Note masonry.
+Plan Q3a from the Univeritas quality roadmap in the next session. No vault deployment, push or release.
 
 ## 2026-12-29 — Gantt packages 1 to 3 code complete
 
