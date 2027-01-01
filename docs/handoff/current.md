@@ -328,3 +328,18 @@ Ubuntu, feat/unitie-map at ce06ad4 (Vitest 1214/1214 in the pre-commit hook).
 The maintainer asked for push, merge to main and release-please. This supersedes
 the earlier "no push" notes. Skills are vendored on chore/vendor-skills.
 Next owner is the maintainer for merging the Release PR.
+
+### 2027-01-01 — Map marker options and right-click
+
+Ubuntu, feat/map-marker-options at cff8b47 over main 0f91353 (release 0.1.0).
+Spec: docs/specs/map.md. Plan: docs/superpowers/plans/2027-01-01-map-marker-options.md.
+
+- Color property and Icon property replace Style by. Right-click opens the shared note menu.
+- tsc, Biome (errors), ESLint, rumdl, Vitest with coverage (1227/1227), build,
+  artifact verification and conformance (20/20) passed.
+- Accepted in Univault, Obsidian 1.16.2: a Base with only Style by, both new options,
+  unknown icon, missing values, automatic color, single and group menus, popout menus.
+- Not checked: touch and mobile, downloaded icon sets, choosing the options in the panel.
+- Univault runs this build. Previous artifacts: /tmp/unimian-prev.uI8tRt.
+- Next owner is the maintainer. Not pushed. An icon property type and icon sets
+  belong to Unitie.

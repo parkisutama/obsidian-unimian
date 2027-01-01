@@ -42,7 +42,7 @@
   - `appearance(snapshot: UnitieSnapshot | undefined, doc: Document, field: string, value: string, valueStyleColor?: string | null): { label: string; description?: string; color: string }`. It no longer returns `icon`.
   - `markerIcon(snapshot: UnitieSnapshot | undefined, field: string, value: string, isKnown: (icon: string) => boolean): string`
 - Produces in `index.ts`: `createMapDescriptor(valueStyles: () => UnimianSettings["valueStyles"]): ViewDescriptor`, which replaces the constant `mapDescriptor`. `main.ts` passes `() => this.settings.valueStyles`.
-- [ ] **Step 1: Write failing model tests** in `tests/map.test.ts`
+- [x] **Step 1: Write failing model tests** in `tests/map.test.ts`
 
 Change the existing dictionary test: remove its `icon` expectation from `appearance`, and expect `appearance(undefined, doc, "note.kind", "url(x)").color` to be `stringToColor("url(x)")`. Add:
 
@@ -74,7 +74,7 @@ it("resolves icons from Unitie, then the value, then a pin", () => {
 });
 ```
 
-- [ ] **Step 2: Write failing view tests** in `tests/map-view.test.ts`
+- [x] **Step 2: Write failing view tests** in `tests/map-view.test.ts`
 
 Replace `mapDescriptor.factory(` with `createMapDescriptor(() => ({})).factory(`. Add `getIcon(name: string): SVGSVGElement | null` to the fixture, returning `null` for names starting with `unknown` and an `svg` element otherwise. New view tests mount one note per case with a config whose `getAsPropertyId(key)` returns `note.<property>` only for configured keys and `null` otherwise. Read the icon from the marker's `svg[data-icon]` and the color from `--unimian-marker`. Assert:
 
@@ -84,16 +84,16 @@ Replace `mapDescriptor.factory(` with `createMapDescriptor(() => ({})).factory(`
 - `colorBy` and `iconBy` set, both values `new NullValue()` whose `toString` returns `"null"`: accent, `map-pin`, and a title equal to the note name.
 - `icon: unknown-thing`: icon `map-pin`.
 - `valueStyles` `{ "note.status": { todo: { color: "#111111" } } }` without Unitie: color `#111111`.
-- [ ] **Step 3: Run** `node_modules/.bin/vitest run tests/map.test.ts tests/map-view.test.ts`. Expected: the new tests fail.
-- [ ] **Step 4: Implement** the signatures above.
+- [x] **Step 3: Run** `node_modules/.bin/vitest run tests/map.test.ts tests/map-view.test.ts`. Expected: the new tests fail.
+- [x] **Step 4: Implement** the signatures above.
 
 Options become: `Coordinates`; a group `Markers` with `Color property` (`colorBy`), `Icon property` (`iconBy`, placeholder `Icon name, for example coffee`) and the existing `cellSize` slider; then `tiles`. `styleBy` leaves the panel. Legacy rule: `const legacy = colorBy || iconBy ? null : styleBy`. `strings()` returns `[]` for `NullValue` and drops `NullValue` list items. Each item keeps a color value and an icon value. `isKnown` is `getIcon(name) !== null`. The group menu rows use `markerIcon`.
 
-- [ ] **Step 5: Update README.** Describe the two options, the icon name example `icon: coffee`, the color order of the spec, and that Bases saved with **Style by** keep working until a new option is chosen.
+- [x] **Step 5: Update README.** Describe the two options, the icon name example `icon: coffee`, the color order of the spec, and that Bases saved with **Style by** keep working until a new option is chosen.
 
-- [ ] **Step 6: Run** the two test files again, then `node_modules/.bin/tsc --noEmit`. Expected: all pass.
+- [x] **Step 6: Run** the two test files again, then `node_modules/.bin/tsc --noEmit`. Expected: all pass.
 
-- [ ] **Step 7: Commit** with `feat(map): choose marker color and icon from separate properties`.
+- [x] **Step 7: Commit** with `feat(map): choose marker color and icon from separate properties`.
 
 ### Task 2: Right-click menus
 
@@ -108,7 +108,7 @@ Options become: `Coordinates`; a group `Markers` with `Color property` (`colorBy
 
 - Produces: a private `showNotes(group, marker, choose: (path: string) => void)` in `MapView`, used by both left-click and right-click on groups.
 
-- [ ] **Step 1: Write failing tests.** Mock `../src/utils/openFile` with `vi.mock` and spy on `Menu.prototype`. Dispatch a bubbling, cancelable `MouseEvent("contextmenu")` on the marker element. Assert:
+- [x] **Step 1: Write failing tests.** Mock `../src/utils/openFile` with `vi.mock` and spy on `Menu.prototype`. Dispatch a bubbling, cancelable `MouseEvent("contextmenu")` on the marker element. Assert:
 
 - Single marker: `showOpenFileMenu` is called once with the app, the note path and that event. `openLinkText` is not called.
 
@@ -118,15 +118,15 @@ Options become: `Coordinates`; a group `Markers` with `Color property` (`colorBy
 
 - The group menu is shown with `showAtPosition(position, root.ownerDocument)`.
 
-- [ ] **Step 2: Run** `node_modules/.bin/vitest run tests/map-view.test.ts`. Expected: the new tests fail.
+- [x] **Step 2: Run** `node_modules/.bin/vitest run tests/map-view.test.ts`. Expected: the new tests fail.
 
-- [ ] **Step 3: Implement** with `marker.on("contextmenu", …)`, using Leaflet's `originalEvent`. For groups call `preventDefault()` on it before showing the list. Pass `this.runtime.doc` to `showAtPosition`.
+- [x] **Step 3: Implement** with `marker.on("contextmenu", …)`, using Leaflet's `originalEvent`. For groups call `preventDefault()` on it before showing the list. Pass `this.runtime.doc` to `showAtPosition`.
 
-- [ ] **Step 4: Update README** with one sentence about right-click.
+- [x] **Step 4: Update README** with one sentence about right-click.
 
-- [ ] **Step 5: Run** the map tests and `node_modules/.bin/tsc --noEmit`. Expected: all pass.
+- [x] **Step 5: Run** the map tests and `node_modules/.bin/tsc --noEmit`. Expected: all pass.
 
-- [ ] **Step 6: Commit** with `feat(map): open the shared note menu on right-click`.
+- [x] **Step 6: Commit** with `feat(map): open the shared note menu on right-click`.
 
 ## Verification
 
