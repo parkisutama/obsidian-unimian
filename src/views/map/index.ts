@@ -17,6 +17,7 @@ import { ViewConfigReader } from "../../platform/bases/ViewConfigReader";
 import { ViewRuntime } from "../../platform/dom/ViewRuntime";
 import { openPath } from "../../platform/navigation/NavigationService";
 import type { UnimianSettings } from "../../types/settings";
+import { showOpenFileMenu } from "../../utils/openFile";
 import type { ViewDescriptor } from "../../viewRegistry";
 import { appearance, type Coordinates, coordinates, groupPoints, markerIcon } from "./model";
 
@@ -259,18 +260,37 @@ class MapView extends BasesView {
 				{ padding: [32, 32], maxZoom: 15 },
 			);
 	}
+	private colorLook({ colorValue }: LocationNote) {
+		return appearance(
+			this.snapshot,
+			this.runtime.doc,
+			this.colorField,
+			colorValue,
+			this.valueStyles()[this.colorField]?.[colorValue]?.color,
+		);
+	}
 	private look(item: LocationNote) {
-		const { colorValue, iconValue } = item;
 		return {
-			...appearance(
-				this.snapshot,
-				this.runtime.doc,
-				this.colorField,
-				colorValue,
-				this.valueStyles()[this.colorField]?.[colorValue]?.color,
-			),
-			icon: markerIcon(this.snapshot, this.iconField, iconValue, isKnownIcon),
+			...this.colorLook(item),
+			icon: markerIcon(this.snapshot, this.iconField, item.iconValue, isKnownIcon),
 		};
+	}
+	private showNotes(group: LocationNote[], marker: Leaflet.Marker, choose: (path: string) => void) {
+		const rect = marker.getElement()?.getBoundingClientRect();
+		if (!rect) return;
+		this.menu?.hide();
+		const menu = new Menu();
+		this.menu = menu;
+		for (const item of group) {
+			const option = this.look(item);
+			menu.addItem((row) =>
+				row
+					.setTitle([item.path, option.label].filter(Boolean).join(" · "))
+					.setIcon(option.icon)
+					.onClick(() => choose(item.path)),
+			);
+		}
+		menu.showAtPosition({ x: rect.left, y: rect.bottom }, this.runtime.doc);
 	}
 	private draw() {
 		const { map, lib, markers } = this;
@@ -287,7 +307,7 @@ class MapView extends BasesView {
 				: [first.name, visual.label, visual.description].filter(Boolean).join(" · ");
 			const content = this.runtime.doc.createElement("span");
 			const sharedColor = group.every(
-				(item, index) => index === 0 || this.look(item).color === visual.color,
+				(item, index) => index === 0 || this.colorLook(item).color === visual.color,
 			);
 			if (sharedColor) content.style.setProperty("--unimian-marker", visual.color);
 			if (cluster) content.textContent = String(group.length);
@@ -301,25 +321,17 @@ class MapView extends BasesView {
 			marker.getElement()?.append(content);
 			marker.getElement()?.setAttribute("aria-label", title);
 			marker.on("click", () => {
+				if (cluster) this.showNotes(group, marker, (path) => openPath(this.app, path));
+				else openPath(this.app, first.path);
+			});
+			marker.on("contextmenu", ({ originalEvent }: Leaflet.LeafletMouseEvent) => {
+				const open = (path: string) => showOpenFileMenu(this.app, path, originalEvent);
 				if (!cluster) {
-					openPath(this.app, first.path);
+					open(first.path);
 					return;
 				}
-				const rect = marker.getElement()?.getBoundingClientRect();
-				if (!rect) return;
-				this.menu?.hide();
-				const menu = new Menu();
-				this.menu = menu;
-				for (const item of group) {
-					const option = this.look(item);
-					menu.addItem((row) =>
-						row
-							.setTitle([item.path, option.label].filter(Boolean).join(" · "))
-							.setIcon(option.icon)
-							.onClick(() => openPath(this.app, item.path)),
-					);
-				}
-				menu.showAtPosition({ x: rect.left, y: rect.bottom });
+				originalEvent.preventDefault();
+				this.showNotes(group, marker, open);
 			});
 		}
 	}

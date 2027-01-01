@@ -148,7 +148,10 @@ export class Menu {
 	addSeparator(): this {
 		return this;
 	}
-	showAtPosition(): void {}
+	showAtPosition(_position?: unknown, _doc?: Document): void {}
+	hide(): this {
+		return this;
+	}
 }
 
 // Bases value wrappers; the views only use them for instanceof checks and toString.

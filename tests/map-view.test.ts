@@ -3,8 +3,11 @@
 // Copyright (C) 2027 Parkis Utama
 
 import { expect, it, vi } from "vitest";
+import { showOpenFileMenu } from "../src/utils/openFile";
 import { createMapDescriptor } from "../src/views/map";
-import { NullValue } from "./fixtures/obsidian";
+import { ListValue, Menu, NullValue, StringValue } from "./fixtures/obsidian";
+
+vi.mock("../src/utils/openFile", () => ({ showOpenFileMenu: vi.fn() }));
 
 it("mounts Leaflet offline, updates the marker on Unitie changes and releases the view", async () => {
 	const root = document.body.appendChild(document.createElement("div"));
@@ -276,4 +279,144 @@ it("colors from value styles keyed by the full property id", async () => {
 		{ color: "#111111", icon: "map-pin" },
 		{ valueStyles: { "note.status": { todo: { color: "#111111" } } } },
 	);
+});
+
+it("drops a NullValue inside a list and uses the next item", async () => {
+	await expectMarker(
+		{ iconBy: "icon" },
+		{ icon: new ListValue([new NullValue(), new StringValue("coffee")]) },
+		{ color: "var(--interactive-accent)", icon: "coffee" },
+	);
+});
+
+interface Row {
+	title: string;
+	icon: string;
+	click: () => void;
+}
+
+/** Records the rows and placement of every menu the view builds itself. */
+function spyMenu() {
+	const rows: Row[] = [];
+	vi.spyOn(Menu.prototype, "addItem").mockImplementation(function (this: Menu, build) {
+		const row: Row = { title: "", icon: "", click: () => {} };
+		const item = {
+			setTitle: (title: string) => {
+				row.title = title;
+				return item;
+			},
+			setIcon: (icon: string) => {
+				row.icon = icon;
+				return item;
+			},
+			onClick: (click: () => void) => {
+				row.click = click;
+				return item;
+			},
+		};
+		build(item);
+		rows.push(row);
+		return this;
+	});
+	return { rows, show: vi.spyOn(Menu.prototype, "showAtPosition") };
+}
+
+/** Mounts coincident notes, so that two or more of them form one group. */
+async function withMarker(
+	notes: Record<string, string>,
+	run: (context: {
+		app: unknown;
+		root: HTMLElement;
+		marker: HTMLElement;
+		openLinkText: ReturnType<typeof vi.fn>;
+	}) => void,
+	doc: Document = document,
+) {
+	const root = doc.body.appendChild(doc.createElement("div"));
+	const openLinkText = vi.fn(async () => {});
+	const app = { plugins: {}, workspace: { openLinkText } };
+	const entries = Object.entries(notes).map(([name, icon]) => ({
+		file: { path: `${name}.md`, basename: name },
+		getValue: (key: string) => (key === "note.coordinates" ? "0,0" : icon),
+	}));
+	const controller = {
+		app,
+		config: {
+			getAsPropertyId: (key: string) =>
+				key === "coordinates" || key === "iconBy" ? `note.${key}` : null,
+			get: () => undefined,
+		},
+		data: { groupedData: [{ entries }] },
+	};
+	const view = createMapDescriptor(() => ({})).factory(controller as never, root);
+	view.onload();
+	try {
+		const marker = await vi.waitFor(() => {
+			const element = root.querySelector<HTMLElement>(".unimian-map-pin");
+			if (!element) throw new Error("Marker missing");
+			return element;
+		});
+		run({ app, root, marker, openLinkText });
+	} finally {
+		view.onunload();
+		root.remove();
+		vi.restoreAllMocks();
+		vi.mocked(showOpenFileMenu).mockClear();
+	}
+}
+
+const mouse = (marker: HTMLElement, type: "click" | "contextmenu") => {
+	const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+	marker.dispatchEvent(event);
+	return event;
+};
+
+it("opens the shared note menu on right-clicking a single marker", async () => {
+	await withMarker({ A: "coffee" }, ({ app, marker, openLinkText }) => {
+		const { show } = spyMenu();
+		const event = mouse(marker, "contextmenu");
+		expect(showOpenFileMenu).toHaveBeenCalledExactlyOnceWith(app, "A.md", event);
+		expect(openLinkText).not.toHaveBeenCalled();
+		expect(show).not.toHaveBeenCalled();
+	});
+});
+
+it("lists a right-clicked group, then opens the shared menu for the chosen note", async () => {
+	await withMarker(
+		{ A: "coffee", B: "trees" },
+		({ app, root, marker, openLinkText }) => {
+			const { rows, show } = spyMenu();
+			const event = mouse(marker, "contextmenu");
+			expect(event.defaultPrevented).toBe(true);
+			expect(showOpenFileMenu).not.toHaveBeenCalled();
+			expect(rows.map((row) => row.title)).toEqual(["A.md", "B.md"]);
+			expect(show).toHaveBeenCalledExactlyOnceWith(
+				{ x: expect.any(Number), y: expect.any(Number) },
+				root.ownerDocument,
+			);
+			rows[1]?.click();
+			expect(showOpenFileMenu).toHaveBeenCalledExactlyOnceWith(app, "B.md", event);
+			expect(openLinkText).not.toHaveBeenCalled();
+		},
+		document.implementation.createHTMLDocument(),
+	);
+});
+
+it("opens the chosen note directly from a left-clicked group", async () => {
+	await withMarker({ A: "coffee", B: "trees" }, ({ root, marker, openLinkText }) => {
+		const { rows, show } = spyMenu();
+		mouse(marker, "click");
+		expect(show).toHaveBeenCalledExactlyOnceWith(expect.anything(), root.ownerDocument);
+		rows[1]?.click();
+		expect(openLinkText).toHaveBeenCalledExactlyOnceWith("B.md", "", expect.anything());
+		expect(showOpenFileMenu).not.toHaveBeenCalled();
+	});
+});
+
+it("gives each group menu row its own note icon, or a pin", async () => {
+	await withMarker({ A: "coffee", B: "unknown-thing", C: "trees" }, ({ marker }) => {
+		const { rows } = spyMenu();
+		mouse(marker, "click");
+		expect(rows.map((row) => row.icon)).toEqual(["coffee", "map-pin", "trees"]);
+	});
 });

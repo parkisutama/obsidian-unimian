@@ -378,6 +378,7 @@ for the configurable clustering proposal.
 Tile requests disclose your IP and the viewed area to the tile server. Use **Fit markers**
 to restore the extent. Grouping uses screen cells. Set cell size to zero to keep only
 coincident markers grouped. Select a group to open a note from its menu.
+Right-click a marker for preview and open options; a group asks for the note first.
 
 A group keeps its marker border color when all member colors match. Groups with
 mixed colors use the theme accent and display the number of notes.
