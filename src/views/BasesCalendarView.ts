@@ -46,7 +46,11 @@ import interactionPlugin from "fullcalendar/interaction";
 import listPlugin from "fullcalendar/list";
 import multiMonthPlugin from "fullcalendar/multimonth";
 import timeGridPlugin from "fullcalendar/timegrid";
-import { resolvePrettyPropertiesColor } from "../integrations/PrettyPropertiesAdapter";
+import {
+	resolveUnitieColor,
+	type UnitieSnapshot,
+	watchUnitie,
+} from "../integrations/UnitieAdapter";
 import type UnimianPlugin from "../main";
 import { LegacyMutationGateway } from "../platform/mutations/LegacyMutationGateway";
 import {
@@ -96,6 +100,7 @@ export class BasesCalendarView extends BasesView {
 	type = BASES_CALENDAR_VIEW_ID;
 	private plugin: UnimianPlugin;
 	private containerEl: HTMLElement;
+	private unitie?: UnitieSnapshot;
 	private readonly runtime: ViewRuntime;
 	private readonly mutations: LegacyMutationGateway;
 	private calendarEl: HTMLElement | null = null;
@@ -106,7 +111,7 @@ export class BasesCalendarView extends BasesView {
 	// Captured from each button's didMount hook; FullCalendar 7 renders buttons with hashed classes.
 	private buttonEls: Partial<Record<ManagedButton, HTMLElement>> = {};
 	/** PERF-002: skips rebuilding FullCalendar when an `onDataUpdated()` call is identical to the last. */
-	private readonly renderScheduler = new RenderScheduler();
+	private renderScheduler = new RenderScheduler();
 
 	// Now accepts any property ID for custom properties
 	private getColorByField(): string {
@@ -216,6 +221,13 @@ export class BasesCalendarView extends BasesView {
 		this.plugin = plugin;
 		this.containerEl = containerEl;
 		this.runtime = new ViewRuntime(containerEl);
+		this.runtime.add(
+			watchUnitie(plugin.app, (snapshot) => {
+				this.unitie = snapshot;
+				this.renderScheduler = new RenderScheduler();
+				if (this.data?.groupedData) this.onDataUpdated();
+			}),
+		);
 		this.mutations = new LegacyMutationGateway(this.app);
 		// Registered once; each closure reads the current `this.calendar`/class state at dispose
 		// time, so it stays correct across however many times render() replaces the calendar.
@@ -609,8 +621,8 @@ export class BasesCalendarView extends BasesView {
 					colorByProp,
 					valueStyleColor: (property, value) =>
 						this.plugin.settings.valueStyles[property]?.[value]?.color ?? null,
-					resolvePrettyPropertiesColor: (property, value) =>
-						resolvePrettyPropertiesColor(this.runtime.win, this.runtime.doc, property, value),
+					resolveUnitieColor: (property, value) =>
+						resolveUnitieColor(this.unitie, this.runtime.doc, property, value),
 				});
 				// Period notes are reached through the calendar's period links, not drawn as events.
 				if (event && !isPeriodicNote(String(event.id), String(event.start), periodic)) {

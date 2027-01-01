@@ -208,7 +208,7 @@ describe("Swimlane shared platform boundaries (T026)", () => {
 			"utf8",
 		);
 		expect(source).toContain("resolveColor({");
-		expect(source).toContain("resolvePrettyPropertiesColor(");
+		expect(source).toContain("resolveUnitieColor(");
 		expect(source).toContain("dispatchHoverPreview({");
 		expect(source).not.toContain("PrettyPropertiesApi");
 		expect(source).not.toMatch(/workspace\.trigger\(\s*["']hover-link["']/);

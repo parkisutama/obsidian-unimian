@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2027 Parkis Utama
+
+import type * as Leaflet from "leaflet";
+import { BasesView, ListValue, Menu, type QueryController, setIcon, type Value } from "obsidian";
+import { type UnitieSnapshot, watchUnitie } from "../../integrations/UnitieAdapter";
+import { ViewConfigReader } from "../../platform/bases/ViewConfigReader";
+import { ViewRuntime } from "../../platform/dom/ViewRuntime";
+import { openPath } from "../../platform/navigation/NavigationService";
+import type { ViewDescriptor } from "../../viewRegistry";
+import { appearance, type Coordinates, coordinates, groupPoints } from "./model";
+
+export const mapDescriptor: ViewDescriptor = {
+	id: "unimian-map",
+	name: "Map",
+	icon: "map",
+	factory: (controller, container) => new MapView(controller, container),
+	options: () => [
+		{
+			type: "property",
+			key: "coordinates",
+			displayName: "Coordinates",
+			placeholder: "Latitude, longitude",
+		},
+		{ type: "property", key: "styleBy", displayName: "Style by", placeholder: "Unitie property" },
+		{
+			type: "toggle",
+			key: "tiles",
+			displayName: "Load OpenStreetMap tiles online",
+			default: false,
+		},
+		{
+			type: "slider",
+			key: "cellSize",
+			displayName: "Group markers by cell size (px)",
+			min: 0,
+			max: 100,
+			step: 10,
+			default: 40,
+		},
+	],
+};
+
+interface LocationNote {
+	path: string;
+	name: string;
+	position: Coordinates;
+	value: string;
+}
+function strings(value: Value | null): string[] {
+	if (!value) return [];
+	if (!(value instanceof ListValue)) return [value.toString()];
+	return Array.from({ length: value.length() }, (_, index) => value.get(index)?.toString() ?? "");
+}
+
+class MapView extends BasesView {
+	type = mapDescriptor.id;
+	private readonly runtime: ViewRuntime;
+	private readonly canvas: HTMLElement;
+	private readonly status: HTMLElement;
+	private lib?: typeof Leaflet;
+	private map?: Leaflet.Map;
+	private markers?: Leaflet.LayerGroup;
+	private tiles?: Leaflet.TileLayer;
+	private snapshot?: UnitieSnapshot;
+	private items: LocationNote[] = [];
+	private field = "";
+	private size = 40;
+	private pendingFit = false;
+	private previous = "";
+	private menu?: Menu;
+	constructor(
+		controller: QueryController,
+		private readonly root: HTMLElement,
+	) {
+		super(controller);
+		this.runtime = new ViewRuntime(root);
+		root.addClass("unimian-map");
+		this.canvas = root.createDiv({ cls: "unimian-map-canvas" });
+		const bar = root.createDiv({ cls: "unimian-map-bar" });
+		this.status = bar.createSpan();
+		const fit = bar.createEl("button", { text: "Fit markers" });
+		this.runtime.addEventListener(fit, "click", () => this.fit());
+	}
+	onload() {
+		this.runtime.add(
+			watchUnitie(this.app, (snapshot) => {
+				this.snapshot = snapshot;
+				this.draw();
+			}),
+		);
+		void this.mount().catch(() => {
+			if (!this.runtime.isDisposed)
+				this.status.textContent = "Could not initialize the map. Reopen the view to retry.";
+		});
+	}
+	private async mount() {
+		const lib = await import("leaflet");
+		if (this.runtime.isDisposed) return;
+		this.lib = lib;
+		const popout = this.runtime.doc !== globalThis.document;
+		const map = lib
+			.map(this.canvas, {
+				zoomAnimation: false,
+				markerZoomAnimation: false,
+				fadeAnimation: false,
+				trackResize: false,
+				dragging: !popout,
+				boxZoom: !popout,
+				minZoom: 0,
+				maxZoom: 19,
+			})
+			.setView([0, 0], 2);
+		this.map = map;
+		if (popout) this.bindPopoutPan(map);
+		this.markers = lib.layerGroup().addTo(map);
+		map.on("zoomend", () => this.draw());
+		const observer = new (this.runtime.win as Window & typeof globalThis).ResizeObserver(() => {
+			map.invalidateSize({ animate: false });
+			if (this.pendingFit) this.fit();
+		});
+		observer.observe(this.canvas);
+		this.runtime.add(() => observer.disconnect());
+		this.onDataUpdated();
+	}
+	// Leaflet binds drag movement to the main document, outside the popout.
+	private bindPopoutPan(map: Leaflet.Map) {
+		let drag: PointerEvent | undefined;
+		this.runtime.addEventListener(this.canvas, "pointerdown", (event) => {
+			const pointer = event as PointerEvent;
+			if (
+				!pointer.isPrimary ||
+				pointer.button !== 0 ||
+				(pointer.target as Element).closest(".leaflet-control, .leaflet-marker-icon")
+			)
+				return;
+			this.canvas.setPointerCapture(pointer.pointerId);
+			drag = pointer;
+		});
+		this.runtime.addEventListener(this.canvas, "pointermove", (event) => {
+			const pointer = event as PointerEvent;
+			if (!drag || drag.pointerId !== pointer.pointerId) return;
+			map.panBy([drag.clientX - pointer.clientX, drag.clientY - pointer.clientY], {
+				animate: false,
+			});
+			drag = pointer;
+		});
+		for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+			this.runtime.addEventListener(this.canvas, type, (event) => {
+				if (drag?.pointerId === (event as PointerEvent).pointerId) drag = undefined;
+			});
+		}
+	}
+	onDataUpdated() {
+		if (!this.map || !this.lib || !this.data?.groupedData) return;
+		const config = new ViewConfigReader(this.config);
+		const field = config.getPropertyId("coordinates");
+		const style = config.getPropertyId("styleBy");
+		this.field = style ?? "";
+		this.size = Math.max(0, Math.min(100, config.getNumber("cellSize", 40)));
+		const online = config.getBoolean("tiles", false);
+		if (online && !this.tiles) {
+			this.tiles = this.lib
+				.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+					maxZoom: 19,
+					attribution:
+						'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+				})
+				.addTo(this.map);
+		} else if (!online && this.tiles) {
+			this.tiles.remove();
+			this.tiles = undefined;
+		}
+		this.items = [];
+		let skipped = 0;
+		if (field)
+			for (const group of this.data.groupedData) {
+				for (const entry of group.entries) {
+					const raw = entry.getValue(field);
+					const position = coordinates(
+						raw instanceof ListValue ? strings(raw) : (raw?.toString() ?? ""),
+					);
+					if (!position) {
+						skipped++;
+						continue;
+					}
+					this.items.push({
+						path: entry.file.path,
+						name: entry.file.basename,
+						position,
+						value: style ? (strings(entry.getValue(style))[0] ?? "") : "",
+					});
+				}
+			}
+		this.status.textContent = field
+			? `${this.items.length} mapped · ${skipped} skipped${online ? "" : " · Tiles off"}`
+			: "Choose a coordinates property in view settings.";
+		const signature = JSON.stringify(this.items.map((item) => item.position));
+		if (this.previous !== signature) {
+			this.previous = signature;
+			this.fit();
+		}
+		this.draw();
+	}
+	private fit() {
+		this.pendingFit =
+			this.items.length > 0 && (!this.canvas.clientWidth || !this.canvas.clientHeight);
+		if (this.items.length && !this.pendingFit)
+			this.map?.fitBounds(
+				this.items.map((item) => item.position),
+				{ padding: [32, 32], maxZoom: 15 },
+			);
+	}
+	private draw() {
+		const { map, lib, markers } = this;
+		if (!map || !lib || !markers) return;
+		this.menu?.hide();
+		markers.clearLayers();
+		for (const group of groupPoints(this.items, (item) => map.project(item.position), this.size)) {
+			const first = group[0];
+			if (!first) continue;
+			const visual = appearance(this.snapshot, this.runtime.doc, this.field, first.value);
+			const cluster = group.length > 1;
+			const title = cluster
+				? `${group.length} notes`
+				: [first.name, visual.label, visual.description].filter(Boolean).join(" · ");
+			const content = this.runtime.doc.createElement("span");
+			const sharedColor = group.every(
+				(item, index) =>
+					index === 0 ||
+					appearance(this.snapshot, this.runtime.doc, this.field, item.value).color ===
+						visual.color,
+			);
+			if (sharedColor) content.style.setProperty("--unimian-marker", visual.color);
+			if (cluster) content.textContent = String(group.length);
+			else {
+				setIcon(content, visual.icon);
+				if (!content.firstChild) setIcon(content, "map-pin");
+			}
+			const marker = lib
+				.marker(first.position, {
+					title,
+					icon: lib.divIcon({ className: "unimian-map-pin", html: false, iconSize: [32, 32] }),
+				})
+				.addTo(markers);
+			marker.getElement()?.append(content);
+			marker.getElement()?.setAttribute("aria-label", title);
+			marker.on("click", () => {
+				if (!cluster) {
+					openPath(this.app, first.path);
+					return;
+				}
+				const rect = marker.getElement()?.getBoundingClientRect();
+				if (!rect) return;
+				this.menu?.hide();
+				const menu = new Menu();
+				this.menu = menu;
+				for (const item of group) {
+					const option = appearance(this.snapshot, this.runtime.doc, this.field, item.value);
+					menu.addItem((row) =>
+						row
+							.setTitle([item.path, option.label].filter(Boolean).join(" · "))
+							.setIcon(option.icon)
+							.onClick(() => openPath(this.app, item.path)),
+					);
+				}
+				menu.showAtPosition({ x: rect.left, y: rect.bottom });
+			});
+		}
+	}
+	onunload() {
+		this.runtime.dispose();
+		this.menu?.hide();
+		this.map?.remove();
+		this.root.replaceChildren();
+		this.root.removeClass("unimian-map");
+	}
+}

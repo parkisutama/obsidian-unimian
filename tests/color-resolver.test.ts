@@ -29,7 +29,7 @@ describe("resolveColor: priority order (spec §7.8)", () => {
 		const resolved = resolveColor({
 			explicitColor: "#ff0000",
 			categoryValue: "Todo",
-			resolvePrettyPropertiesColor: () => "#00ff00",
+			resolveUnitieColor: () => "#00ff00",
 			valueStyleColor: "#0000ff",
 		});
 		expect(resolved).toEqual({
@@ -43,28 +43,28 @@ describe("resolveColor: priority order (spec §7.8)", () => {
 		expect(resolveColor({ explicitColor: "ff0000" }).background).toBe("#ff0000");
 	});
 
-	it("falls through an invalid explicit color to Pretty Properties", () => {
+	it("falls through an invalid explicit color to Unitie", () => {
 		const resolved = resolveColor({
 			explicitColor: "not-a-color",
 			categoryValue: "Todo",
-			resolvePrettyPropertiesColor: () => "#00ff00",
+			resolveUnitieColor: () => "#00ff00",
 		});
-		expect(resolved).toMatchObject({ background: "#00ff00", source: "pretty-properties" });
+		expect(resolved).toMatchObject({ background: "#00ff00", source: "unitie" });
 	});
 
-	it("uses Pretty Properties before valueStyles", () => {
+	it("uses Unitie before valueStyles", () => {
 		const resolved = resolveColor({
 			categoryValue: "Todo",
-			resolvePrettyPropertiesColor: () => "rgb(1, 2, 3)",
+			resolveUnitieColor: () => "rgb(1, 2, 3)",
 			valueStyleColor: "#0000ff",
 		});
-		expect(resolved).toMatchObject({ background: "rgb(1, 2, 3)", source: "pretty-properties" });
+		expect(resolved).toMatchObject({ background: "rgb(1, 2, 3)", source: "unitie" });
 	});
 
-	it("falls through an unsafe Pretty Properties result to valueStyles", () => {
+	it("falls through an unsafe Unitie result to valueStyles", () => {
 		const resolved = resolveColor({
 			categoryValue: "Todo",
-			resolvePrettyPropertiesColor: () => "javascript:alert(1)",
+			resolveUnitieColor: () => "javascript:alert(1)",
 			valueStyleColor: "#0000ff",
 		});
 		expect(resolved).toMatchObject({ background: "#0000ff", source: "value-style" });
@@ -107,14 +107,14 @@ describe("expresses existing Calendar/Swimlane color scenarios", () => {
 		expect(resolved).toMatchObject({ background: "#268bd2", source: "value-style" });
 	});
 
-	it("matches Swimlane's semi-transparent Pretty Properties background (alpha < 1)", () => {
+	it("matches Swimlane's semi-transparent Unitie background (alpha < 1)", () => {
 		const resolved = resolveColor({
 			categoryValue: "High",
-			resolvePrettyPropertiesColor: () => "rgba(220, 50, 47, 0.4)",
+			resolveUnitieColor: () => "rgba(220, 50, 47, 0.4)",
 		});
 		expect(resolved).toMatchObject({
 			background: "rgba(220, 50, 47, 0.4)",
-			source: "pretty-properties",
+			source: "unitie",
 		});
 	});
 });

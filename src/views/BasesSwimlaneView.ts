@@ -17,7 +17,15 @@ import {
 } from "obsidian";
 import type { EntrySnapshot } from "../core/entries/EntrySnapshot";
 import type { NormalizedValue } from "../core/entries/NormalizedValue";
-import { resolvePrettyPropertiesColor } from "../integrations/PrettyPropertiesAdapter";
+
+import {
+	resolveUnitieColor,
+	type UnitieSnapshot,
+	unitieAppearanceColor,
+	unitieColumnOrder,
+	unitiePropertyKey,
+	watchUnitie,
+} from "../integrations/UnitieAdapter";
 import type UnimianPlugin from "../main";
 import {
 	computeRenderSignature,
@@ -73,6 +81,9 @@ export class BasesSwimlaneView extends BasesView {
 	private readonly drag: DragController;
 	private readonly keyboard: KeyboardNavigator;
 	private readonly boardRenderer: BoardRenderer;
+	private unitie?: UnitieSnapshot;
+	private metadataRevision = 0;
+	private receivedData = false;
 	private boardEl: HTMLElement | null = null;
 	private resizeObserver: ResizeObserver | null = null;
 	/** PERF-002: skips rebuilding the board when an `onDataUpdated()` call is identical to the last. */
@@ -267,6 +278,16 @@ export class BasesSwimlaneView extends BasesView {
 			getColumnWidth: () => this.getColumnWidth(),
 			getSwimHeaderDisplay: () => this.getSwimHeaderDisplay(),
 			getFieldValueColor: (fieldId, value, solid) => this.getFieldValueColor(fieldId, value, solid),
+			getColumnMetadata: (key) => {
+				const property = unitiePropertyKey(this.getGroupBy());
+				const option = property ? this.unitie?.getOption(property, key) : undefined;
+				if (!option) return undefined;
+				return {
+					label: option.label || key,
+					description: option.description || option.guidance,
+					color: unitieAppearanceColor(option.color, this.runtime.doc) ?? undefined,
+				};
+			},
 			getColumnKeys: (groups) => this.getColumnKeys(groups),
 			getOrderedSwimlaneKeys: (keys, by) => this.getOrderedSwimlaneKeys(keys, by),
 			setCustomColumnOrder: (order) => this.setCustomColumnOrder(order),
@@ -284,6 +305,14 @@ export class BasesSwimlaneView extends BasesView {
 			getBoardEl: () => this.boardEl,
 		});
 		this.registerRuntimeCleanup();
+		this.runtime.add(
+			watchUnitie(this.plugin.app, (snapshot) => {
+				if (this.unitie === snapshot) return;
+				this.unitie = snapshot;
+				this.metadataRevision++;
+				if (this.receivedData) this.onDataUpdated();
+			}),
+		);
 	}
 
 	/**
@@ -325,6 +354,7 @@ export class BasesSwimlaneView extends BasesView {
 	}
 
 	onDataUpdated(): void {
+		this.receivedData = true;
 		// PERF-002: an identical update (same entries/order/groups/config as last time) skips
 		// rebuilding the board entirely, the same way Timeline's RenderScheduler does.
 		const decision = this.renderScheduler.decide(
@@ -379,6 +409,7 @@ export class BasesSwimlaneView extends BasesView {
 				freezeHeaders: this.getFreezeHeaders(),
 				swimHeaderDisplay: this.getSwimHeaderDisplay(),
 				showPropertyLabels: this.getShowPropertyLabels(),
+				unitieRevision: this.metadataRevision,
 				customColumnOrder: this.getCustomColumnOrder(),
 				customSwimlaneOrder: this.getCustomSwimlaneOrder(),
 			},
@@ -456,7 +487,7 @@ export class BasesSwimlaneView extends BasesView {
 	}
 
 	/**
-	 * Resolve a field/value color through the shared color and Pretty Properties services.
+	 * Resolve a field/value color through the shared color and Unitie services.
 	 */
 	private getFieldValueColor(fieldId: string, value: string, solid = false): string {
 		return this.resolveFieldColor(fieldId, value, solid).background;
@@ -465,7 +496,7 @@ export class BasesSwimlaneView extends BasesView {
 	/**
 	 * Like getFieldValueColor but returns null when only the hash fallback would fire.
 	 * Use this for generic badges so the CSS theme default is preserved when no
-	 * explicit color is configured via Pretty Properties or Planner valueStyles.
+	 * explicit color is configured via Unitie or Planner valueStyles.
 	 */
 	private getConfiguredFieldColor(fieldId: string, value: string): string | null {
 		const resolved = this.resolveFieldColor(fieldId, value, false);
@@ -473,17 +504,10 @@ export class BasesSwimlaneView extends BasesView {
 	}
 
 	private resolveFieldColor(fieldId: string, value: string, solid: boolean) {
-		const propName = fieldId.split(".").pop() || fieldId;
 		return resolveColor({
 			categoryValue: value,
-			resolvePrettyPropertiesColor: (categoryValue) =>
-				resolvePrettyPropertiesColor(
-					this.runtime.win,
-					this.runtime.doc,
-					propName,
-					categoryValue,
-					solid ? 1 : 0.4,
-				),
+			resolveUnitieColor: (categoryValue) =>
+				resolveUnitieColor(this.unitie, this.runtime.doc, fieldId, categoryValue, solid ? 1 : 0.4),
 			valueStyleColor: this.plugin.settings.valueStyles[fieldId]?.[value]?.color ?? null,
 		});
 	}
@@ -509,7 +533,14 @@ export class BasesSwimlaneView extends BasesView {
 	 * Get ordered column keys based on the groupBy field and custom order
 	 */
 	private getColumnKeys(groups: Map<string, EntrySnapshot[]>): string[] {
-		return orderKeys(groups.keys(), this.getCustomColumnOrder());
+		const defaults = unitieColumnOrder(
+			this.unitie,
+			this.getGroupBy(),
+			groups.keys(),
+			!this.getHideEmptyColumns(),
+		);
+		const custom = this.getCustomColumnOrder();
+		return custom.length ? orderKeys(defaults, custom) : defaults;
 	}
 
 	/**

@@ -5,15 +5,15 @@
  * Shared color resolution (T020, spec §7.8).
  *
  * Consolidates what used to be duplicated across BasesCalendarView and BasesSwimlaneView:
- * explicit color property, Pretty Properties integration, Unimian `valueStyles`
+ * explicit color property, Unitie integration, Unimian `valueStyles`
  * compatibility settings, and a deterministic theme-aware fallback — in that priority order.
- * Pure and framework-agnostic: callers inject the Pretty Properties lookup and valueStyles
+ * Pure and framework-agnostic: callers inject the Unitie lookup and valueStyles
  * lookup rather than this module touching `window`/plugin settings itself (spec §7.9).
  */
 
 import { getContrastColor, stringToColor } from "../../utils/colorUtils";
 
-export type ColorSource = "explicit" | "pretty-properties" | "value-style" | "fallback";
+export type ColorSource = "explicit" | "unitie" | "value-style" | "fallback";
 
 export interface ResolvedColor {
 	/** Always a value safe to place directly in an inline style or CSS variable. */
@@ -26,10 +26,10 @@ export interface ResolvedColor {
 export interface ColorResolverInputs {
 	/** A property whose raw value is itself meant to be a color (e.g. a note's own `color` field). */
 	explicitColor?: string | null;
-	/** The category value to resolve via Pretty Properties/valueStyles/fallback (e.g. "Todo"). */
+	/** The category value to resolve via Unitie/valueStyles/fallback (e.g. "Todo"). */
 	categoryValue?: string | null;
-	/** Injected so this module never reaches into `window.PrettyPropertiesApi` itself. */
-	resolvePrettyPropertiesColor?: (categoryValue: string) => string | null;
+	/** Injected so this module never reaches into the Unitie API itself. */
+	resolveUnitieColor?: (categoryValue: string) => string | null;
 	/** The user-configured `valueStyles[field][categoryValue].color`, if any. */
 	valueStyleColor?: string | null;
 }
@@ -59,7 +59,7 @@ function finish(background: string, source: ColorSource): ResolvedColor {
 
 /**
  * Resolves one color following spec §7.8's priority order. An invalid/unsafe value at any step
- * (garbage frontmatter, an unexpected Pretty Properties result, a malformed valueStyles entry)
+ * (garbage frontmatter, an unexpected Unitie result, a malformed valueStyles entry)
  * is skipped rather than used, falling through to the next step — it can never become an
  * unsafe inline style value.
  */
@@ -71,8 +71,8 @@ export function resolveColor(inputs: ColorResolverInputs): ResolvedColor {
 
 	const category = inputs.categoryValue;
 	if (category) {
-		const pretty = inputs.resolvePrettyPropertiesColor?.(category) ?? null;
-		if (pretty && isSafeColor(pretty)) return finish(pretty, "pretty-properties");
+		const unitie = inputs.resolveUnitieColor?.(category) ?? null;
+		if (unitie && isSafeColor(unitie)) return finish(unitie, "unitie");
 
 		if (inputs.valueStyleColor && isSafeColor(inputs.valueStyleColor)) {
 			return finish(inputs.valueStyleColor, "value-style");

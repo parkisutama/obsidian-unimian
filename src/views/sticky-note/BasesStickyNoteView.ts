@@ -16,7 +16,11 @@ import {
 	type QueryController,
 	setIcon,
 } from "obsidian";
-import { resolvePrettyPropertiesColor } from "../../integrations/PrettyPropertiesAdapter";
+import {
+	resolveUnitieColor,
+	type UnitieSnapshot,
+	watchUnitie,
+} from "../../integrations/UnitieAdapter";
 import type UnimianPlugin from "../../main";
 import {
 	computeRenderSignature,
@@ -91,6 +95,7 @@ const MAX_PROMOTIONS_PER_FLUSH = 15;
 
 export class BasesStickyNoteView extends BasesView {
 	type = BASES_STICKY_NOTE_VIEW_ID;
+	private unitie?: UnitieSnapshot;
 	private readonly runtime: ViewRuntime;
 	private readonly pinnedHeadingEl: HTMLElement;
 	private readonly pinnedGridEl: HTMLElement;
@@ -155,7 +160,7 @@ export class BasesStickyNoteView extends BasesView {
 	 * every one of those calls tore down and rebuilt every card's DOM from scratch, which read
 	 * as cards visibly "reorganizing" on interaction. Same fix Calendar already uses (PERF-002).
 	 */
-	private readonly renderScheduler = new RenderScheduler();
+	private renderScheduler = new RenderScheduler();
 
 	constructor(
 		controller: QueryController,
@@ -164,6 +169,14 @@ export class BasesStickyNoteView extends BasesView {
 	) {
 		super(controller);
 		this.runtime = new ViewRuntime(containerEl);
+		this.runtime.add(
+			watchUnitie(plugin.app, (snapshot) => {
+				this.unitie = snapshot;
+				this.renderScheduler = new RenderScheduler();
+				this.lastOptionsKey = "";
+				if (this.data?.groupedData) this.onDataUpdated();
+			}),
+		);
 		this.containerEl.addClass("unimian-sticky-note");
 		this.pinnedHeadingEl = this.containerEl.createEl("h3", {
 			text: "Pinned",
@@ -262,19 +275,12 @@ export class BasesStickyNoteView extends BasesView {
 		if (!options.colorProperty) return undefined;
 		const raw = propertyText(entry, options.colorProperty);
 		if (!raw) return undefined;
-		const propName =
-			String(options.colorProperty).split(".").pop() || String(options.colorProperty);
+		const propName = options.colorProperty;
 		const resolved = resolveColor({
 			explicitColor: raw,
 			categoryValue: raw,
-			resolvePrettyPropertiesColor: (categoryValue) =>
-				resolvePrettyPropertiesColor(
-					this.runtime.win,
-					this.runtime.doc,
-					propName,
-					categoryValue,
-					0.4,
-				),
+			resolveUnitieColor: (categoryValue) =>
+				resolveUnitieColor(this.unitie, this.runtime.doc, propName, categoryValue, 0.4),
 			valueStyleColor:
 				this.plugin.settings.valueStyles[String(options.colorProperty)]?.[raw]?.color ?? null,
 		});

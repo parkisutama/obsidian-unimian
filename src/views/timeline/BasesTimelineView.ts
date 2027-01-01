@@ -3,6 +3,11 @@
 
 import { BasesView, Notice, type QueryController } from "obsidian";
 import { dateOnlyFromDayIndex } from "../../core/temporal/TemporalValue";
+import {
+	resolveUnitieColor,
+	type UnitieSnapshot,
+	watchUnitie,
+} from "../../integrations/UnitieAdapter";
 import type UnimianPlugin from "../../main";
 import { createEntrySnapshotGroups } from "../../platform/bases/entrySnapshotAdapter";
 import { ViewConfigReader } from "../../platform/bases/ViewConfigReader";
@@ -30,6 +35,8 @@ function localToday() {
 
 export class BasesTimelineView extends BasesView {
 	type = BASES_TIMELINE_VIEW_ID;
+	private unitie?: UnitieSnapshot;
+	private colorField = "";
 	private readonly runtime: ViewRuntime;
 	private readonly renderer: TimelineRenderer;
 	private readonly mutations: LegacyMutationGateway;
@@ -43,9 +50,17 @@ export class BasesTimelineView extends BasesView {
 	) {
 		super(controller);
 		this.runtime = new ViewRuntime(containerEl);
+		this.runtime.add(
+			watchUnitie(plugin.app, (snapshot) => {
+				this.unitie = snapshot;
+				if (this.data?.groupedData) this.onDataUpdated();
+			}),
+		);
 		this.mutations = new LegacyMutationGateway(this.app);
 		this.renderer = this.runtime.own(
 			new TimelineRenderer(containerEl, {
+				colorFor: (value) =>
+					resolveUnitieColor(this.unitie, this.runtime.doc, this.colorField, value),
 				onQuickSchedule: (path, startDay, endDay) => {
 					void this.quickSchedule(path, startDay, endDay);
 				},
@@ -100,6 +115,7 @@ export class BasesTimelineView extends BasesView {
 	onDataUpdated(): void {
 		if (!this.data?.groupedData) return;
 		const options = readTimelineOptions(new ViewConfigReader(this.config));
+		this.colorField = options.colorProperty ?? "";
 		const properties = timelineRequestedProperties(options);
 		const snapshotGroups = createEntrySnapshotGroups(this.data.groupedData, properties);
 		const today = localToday();

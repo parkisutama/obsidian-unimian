@@ -16,7 +16,7 @@ export interface EventMappingContext {
 	allDayField: string | null;
 	colorByProp: string;
 	valueStyleColor(colorByProp: string, value: string): string | null;
-	resolvePrettyPropertiesColor(propName: string, value: string): string | null;
+	resolveUnitieColor(propName: string, value: string): string | null;
 }
 
 export function hasTime(dateStr: string): boolean {
@@ -116,7 +116,7 @@ export function resolveEntryColor(entry: BasesEntry, ctx: EventMappingContext): 
 
 	return resolveColor({
 		categoryValue: valueStr,
-		resolvePrettyPropertiesColor: (v) => ctx.resolvePrettyPropertiesColor(propName, v),
+		resolveUnitieColor: (v) => ctx.resolveUnitieColor(colorByProp, v),
 		valueStyleColor: valueStr ? ctx.valueStyleColor(colorByProp, valueStr) : null,
 	});
 }

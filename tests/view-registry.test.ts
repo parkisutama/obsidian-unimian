@@ -193,6 +193,7 @@ describe("UnimianPlugin.onload view registration", () => {
 		await realPlugin.onload();
 
 		expect(registeredViews).toEqual([
+			"unimian-map",
 			BASES_SWIMLANE_VIEW_ID,
 			BASES_CALENDAR_VIEW_ID,
 			BASES_TIMELINE_VIEW_ID,

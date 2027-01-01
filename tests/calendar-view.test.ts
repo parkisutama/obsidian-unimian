@@ -82,7 +82,7 @@ describe("Calendar extracted behavior", () => {
 				allDayField: null,
 				colorByProp: "note.status",
 				valueStyleColor: () => "#123456",
-				resolvePrettyPropertiesColor: () => null,
+				resolveUnitieColor: () => null,
 			}),
 		).toMatchObject({
 			title: "Launch review",

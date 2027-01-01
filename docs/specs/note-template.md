@@ -75,8 +75,8 @@ API (`app.plugins.plugins['templater-obsidian']`) or the core Templates plugin
   that is a breaking-enough change to call out explicitly for maintainer sign-off, not slip in
   quietly.
 - No bundling of Templater as a dependency — Unimian integrates with it when present, the same
-  way it already treats Pretty Properties as an optional integration
-  (`src/integrations/PrettyPropertiesAdapter.ts`), not a hard dependency.
+  way it already treats Unitie as an optional integration
+  (`src/integrations/UnitieAdapter.ts`), not a hard dependency.
 - No redesign of daily-note handling beyond fixing its template-substitution path — its
   daily-notes-core-plugin-settings lookup (folder/format) is out of scope here.
 

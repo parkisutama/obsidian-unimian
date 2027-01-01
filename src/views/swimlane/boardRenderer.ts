@@ -21,6 +21,9 @@ export interface BoardHost {
 	getColumnWidth(): number;
 	getSwimHeaderDisplay(): SwimHeaderDisplay;
 	getFieldValueColor(fieldId: string, value: string, solid?: boolean): string;
+	getColumnMetadata?(
+		key: string,
+	): { label: string; description?: string; color?: string } | undefined;
 	getColumnKeys(groups: Map<string, EntrySnapshot[]>): string[];
 	getOrderedSwimlaneKeys(swimlaneKeys: string[], swimlaneBy: string): string[];
 	setCustomColumnOrder(order: string[]): void;
@@ -160,18 +163,18 @@ export class BoardRenderer {
 			this.host.drag.setupSwimlaneColumnDragHandlers(grabHandle, headerCell, columnKey);
 			headerCell.appendChild(grabHandle);
 
-			// Color dot for column (uses Pretty Properties / valueStyles / hash)
+			// Color dot for column (uses Unitie / valueStyles / hash)
 			{
 				const dotEl = document.createElement("span");
 				dotEl.className = "planner-kanban-column-dot";
-				dotEl.style.backgroundColor = this.host.getFieldValueColor(groupByField, columnKey, true);
+				dotEl.style.backgroundColor = this.columnColor(groupByField, columnKey);
 				headerCell.appendChild(dotEl);
 			}
 
 			// Title (CSS class handles flex: 1)
 			const titleSpan = document.createElement("span");
 			titleSpan.className = "planner-kanban-column-title";
-			titleSpan.textContent = columnKey;
+			this.setColumnTitle(titleSpan, columnKey);
 			headerCell.appendChild(titleSpan);
 
 			// Count badge (CSS class handles all styles)
@@ -238,7 +241,7 @@ export class BoardRenderer {
 			this.host.drag.setupSwimlaneDragHandlers(grabHandle, swimlaneRow, swimlaneKey);
 			labelHeader.appendChild(grabHandle);
 
-			// Color dot for swimlane row (uses Pretty Properties / valueStyles / hash)
+			// Color dot for swimlane row (uses Unitie / valueStyles / hash)
 			{
 				const dotEl = document.createElement("span");
 				dotEl.className = "planner-kanban-column-dot";
@@ -361,18 +364,18 @@ export class BoardRenderer {
 				this.host.drag.setupSwimlaneColumnDragHandlers(grabHandle, headerCell, columnKey);
 				headerCell.appendChild(grabHandle);
 
-				// Color dot for column (uses Pretty Properties / valueStyles / hash)
+				// Color dot for column (uses Unitie / valueStyles / hash)
 				{
 					const dotEl = document.createElement("span");
 					dotEl.className = "planner-kanban-column-dot";
-					dotEl.style.backgroundColor = this.host.getFieldValueColor(groupByField, columnKey, true);
+					dotEl.style.backgroundColor = this.columnColor(groupByField, columnKey);
 					headerCell.appendChild(dotEl);
 				}
 
 				// Title (CSS class handles flex: 1)
 				const titleSpan = document.createElement("span");
 				titleSpan.className = "planner-kanban-column-title";
-				titleSpan.textContent = columnKey;
+				this.setColumnTitle(titleSpan, columnKey);
 				headerCell.appendChild(titleSpan);
 
 				// Count badge (CSS class handles all styles)
@@ -442,6 +445,18 @@ export class BoardRenderer {
 		return column;
 	}
 
+	private columnColor(field: string, key: string): string {
+		return (
+			this.host.getColumnMetadata?.(key)?.color ?? this.host.getFieldValueColor(field, key, true)
+		);
+	}
+
+	private setColumnTitle(title: HTMLElement, key: string): void {
+		const metadata = this.host.getColumnMetadata?.(key);
+		title.textContent = metadata?.label ?? key;
+		if (metadata?.description) title.title = metadata.description;
+	}
+
 	private createColumnHeader(groupKey: string, count: number, column: HTMLElement): HTMLElement {
 		// CSS class handles all header styles
 		const header = document.createElement("div");
@@ -455,18 +470,14 @@ export class BoardRenderer {
 		grabHandle.setAttribute("draggable", "true");
 		this.host.drag.setupColumnDragHandlers(grabHandle, column, groupKey);
 
-		// Color dot for column (uses Pretty Properties / valueStyles / hash)
+		// Color dot for column (uses Unitie / valueStyles / hash)
 		{
 			const dotEl = header.createSpan({ cls: "planner-kanban-column-dot" });
-			dotEl.style.backgroundColor = this.host.getFieldValueColor(
-				this.host.getGroupBy(),
-				groupKey,
-				true,
-			);
+			dotEl.style.backgroundColor = this.columnColor(this.host.getGroupBy(), groupKey);
 		}
 
 		// Title (CSS class handles flex: 1)
-		header.createSpan({ cls: "planner-kanban-column-title", text: groupKey });
+		this.setColumnTitle(header.createSpan({ cls: "planner-kanban-column-title" }), groupKey);
 
 		// Count badge (CSS class handles all styles)
 		header.createSpan({ cls: "planner-kanban-column-count", text: String(count) });

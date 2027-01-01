@@ -58,6 +58,7 @@ function touchDistance(event: TouchEvent): number {
 }
 
 export interface TimelineRendererActions {
+	colorFor?(value: string): string | null;
 	onQuickSchedule?(path: string, startDay: number, endDay: number): void;
 	onRangeChange?(path: string, startDay: number, endDay: number): Promise<boolean> | boolean;
 	onZoomChange?(zoom: TimelineZoom): void;
@@ -942,7 +943,12 @@ export class TimelineRenderer {
 		barEl.dataset.colorValue = row.item.colorValue ?? "";
 		if (row.item.colorValue) {
 			for (const [name, value] of Object.entries(
-				toCssVariables(resolveColor({ categoryValue: row.item.colorValue })),
+				toCssVariables(
+					resolveColor({
+						categoryValue: row.item.colorValue,
+						resolveUnitieColor: this.actions.colorFor,
+					}),
+				),
 			)) {
 				barEl.style.setProperty(name, value);
 			}
