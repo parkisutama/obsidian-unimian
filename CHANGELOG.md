@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.0](https://github.com/parkisutama/obsidian-unimian/compare/0.0.1...0.1.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* the Pretty Properties integration is removed. Recreate the desired option colors in Unitie.
+
+### Added
+
+* replace Pretty Properties with Unitie and add Map view ([#39](https://github.com/parkisutama/obsidian-unimian/issues/39)) ([0abec83](https://github.com/parkisutama/obsidian-unimian/commit/0abec83e5724c2732680ab98d97fdefe1eef44f9))
+
 ## 0.0.1 (2026-12-31)
 
 
