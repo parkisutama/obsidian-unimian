@@ -7,6 +7,7 @@ import {
 	unitiePropertyKey,
 } from "../../integrations/UnitieAdapter";
 import { isSafeColor } from "../../platform/colors/ColorResolver";
+import { stringToColor } from "../../utils/colorUtils";
 
 export type Coordinates = [number, number];
 
@@ -24,17 +25,35 @@ export function appearance(
 	doc: Document,
 	field: string,
 	value: string,
+	valueStyleColor?: string | null,
 ) {
-	const key = unitiePropertyKey(field);
-	const option = key ? snapshot?.getOption(key, value) : undefined;
+	const option = unitieOption(snapshot, field, value);
+	let color = "var(--interactive-accent)";
+	if (field && value)
+		color =
+			unitieAppearanceColor(option?.color, doc) ??
+			[value, valueStyleColor ?? ""].find(isSafeColor) ??
+			stringToColor(value);
 	return {
 		label: option?.label || value,
 		description: option?.description || option?.guidance,
-		color:
-			unitieAppearanceColor(option?.color, doc) ??
-			(isSafeColor(value) ? value : "var(--interactive-accent)"),
-		icon: option?.icon || "map-pin",
+		color,
 	};
+}
+
+export function markerIcon(
+	snapshot: UnitieSnapshot | undefined,
+	field: string,
+	value: string,
+	isKnown: (icon: string) => boolean,
+): string {
+	const candidates = [unitieOption(snapshot, field, value)?.icon, value.trim()];
+	return candidates.find((icon) => icon && isKnown(icon)) ?? "map-pin";
+}
+
+function unitieOption(snapshot: UnitieSnapshot | undefined, field: string, value: string) {
+	const key = unitiePropertyKey(field);
+	return key && value ? snapshot?.getOption(key, value) : undefined;
 }
 
 export interface ProjectedPoint {

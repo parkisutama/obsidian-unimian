@@ -65,6 +65,13 @@ export function setIcon(el: HTMLElement, name: string): void {
 	el.appendChild(svg);
 }
 
+/** Names starting with "unknown" stand for icons Obsidian has not registered. */
+export function getIcon(name: string): SVGSVGElement | null {
+	return name.startsWith("unknown")
+		? null
+		: document.createElementNS("http://www.w3.org/2000/svg", "svg");
+}
+
 export class App {}
 
 export class BasesView {
@@ -141,7 +148,10 @@ export class Menu {
 	addSeparator(): this {
 		return this;
 	}
-	showAtPosition(): void {}
+	showAtPosition(_position?: unknown, _doc?: Document): void {}
+	hide(): this {
+		return this;
+	}
 }
 
 // Bases value wrappers; the views only use them for instanceof checks and toString.
@@ -151,6 +161,9 @@ export class Value {
 	}
 }
 export class NullValue extends Value {
+	toString(): string {
+		return "null";
+	}
 	override isTruthy(): boolean {
 		return false;
 	}

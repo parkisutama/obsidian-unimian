@@ -2,59 +2,99 @@
 // Copyright (C) 2027 Parkis Utama
 
 import type * as Leaflet from "leaflet";
-import { BasesView, ListValue, Menu, type QueryController, setIcon, type Value } from "obsidian";
+import {
+	BasesView,
+	getIcon,
+	ListValue,
+	Menu,
+	NullValue,
+	type QueryController,
+	setIcon,
+	type Value,
+} from "obsidian";
 import { type UnitieSnapshot, watchUnitie } from "../../integrations/UnitieAdapter";
 import { ViewConfigReader } from "../../platform/bases/ViewConfigReader";
 import { ViewRuntime } from "../../platform/dom/ViewRuntime";
 import { openPath } from "../../platform/navigation/NavigationService";
+import type { UnimianSettings } from "../../types/settings";
+import { showOpenFileMenu } from "../../utils/openFile";
 import type { ViewDescriptor } from "../../viewRegistry";
-import { appearance, type Coordinates, coordinates, groupPoints } from "./model";
+import { appearance, type Coordinates, coordinates, groupPoints, markerIcon } from "./model";
 
-export const mapDescriptor: ViewDescriptor = {
-	id: "unimian-map",
-	name: "Map",
-	icon: "map",
-	factory: (controller, container) => new MapView(controller, container),
-	options: () => [
-		{
-			type: "property",
-			key: "coordinates",
-			displayName: "Coordinates",
-			placeholder: "Latitude, longitude",
-		},
-		{ type: "property", key: "styleBy", displayName: "Style by", placeholder: "Unitie property" },
-		{
-			type: "toggle",
-			key: "tiles",
-			displayName: "Load OpenStreetMap tiles online",
-			default: false,
-		},
-		{
-			type: "slider",
-			key: "cellSize",
-			displayName: "Group markers by cell size (px)",
-			min: 0,
-			max: 100,
-			step: 10,
-			default: 40,
-		},
-	],
-};
+const VIEW_ID = "unimian-map";
+
+type ValueStyles = () => UnimianSettings["valueStyles"];
+
+export function createMapDescriptor(valueStyles: ValueStyles): ViewDescriptor {
+	return {
+		id: VIEW_ID,
+		name: "Map",
+		icon: "map",
+		factory: (controller, container) => new MapView(controller, container, valueStyles),
+		options: () => [
+			{
+				type: "property",
+				key: "coordinates",
+				displayName: "Coordinates",
+				placeholder: "Latitude, longitude",
+			},
+			{
+				type: "group",
+				displayName: "Markers",
+				items: [
+					{
+						type: "property",
+						key: "colorBy",
+						displayName: "Color property",
+						placeholder: "Unitie property",
+					},
+					{
+						type: "property",
+						key: "iconBy",
+						displayName: "Icon property",
+						placeholder: "Icon name, for example coffee",
+					},
+					{
+						type: "slider",
+						key: "cellSize",
+						displayName: "Group markers by cell size (px)",
+						min: 0,
+						max: 100,
+						step: 10,
+						default: 40,
+					},
+				],
+			},
+			{
+				type: "toggle",
+				key: "tiles",
+				displayName: "Load OpenStreetMap tiles online",
+				default: false,
+			},
+		],
+	};
+}
 
 interface LocationNote {
 	path: string;
 	name: string;
 	position: Coordinates;
-	value: string;
+	colorValue: string;
+	iconValue: string;
 }
+/** A missing property arrives as `NullValue`, whose text is "null". */
 function strings(value: Value | null): string[] {
-	if (!value) return [];
+	if (!value || value instanceof NullValue) return [];
 	if (!(value instanceof ListValue)) return [value.toString()];
-	return Array.from({ length: value.length() }, (_, index) => value.get(index)?.toString() ?? "");
+	return Array.from({ length: value.length() }, (_, index) => value.get(index)).flatMap((item) =>
+		!item || item instanceof NullValue ? [] : [item.toString()],
+	);
 }
 
+const isKnownIcon = (icon: string) => getIcon(icon) !== null;
+
 class MapView extends BasesView {
-	type = mapDescriptor.id;
+	type = VIEW_ID;
 	private readonly runtime: ViewRuntime;
 	private readonly canvas: HTMLElement;
 	private readonly status: HTMLElement;
@@ -64,7 +104,8 @@ class MapView extends BasesView {
 	private tiles?: Leaflet.TileLayer;
 	private snapshot?: UnitieSnapshot;
 	private items: LocationNote[] = [];
-	private field = "";
+	private colorField = "";
+	private iconField = "";
 	private size = 40;
 	private pendingFit = false;
 	private previous = "";
@@ -72,6 +113,7 @@ class MapView extends BasesView {
 	constructor(
 		controller: QueryController,
 		private readonly root: HTMLElement,
+		private readonly valueStyles: ValueStyles,
 	) {
 		super(controller);
 		this.runtime = new ViewRuntime(root);
@@ -155,8 +197,14 @@ class MapView extends BasesView {
 		if (!this.map || !this.lib || !this.data?.groupedData) return;
 		const config = new ViewConfigReader(this.config);
 		const field = config.getPropertyId("coordinates");
-		const style = config.getPropertyId("styleBy");
-		this.field = style ?? "";
+		const colorBy = config.getPropertyId("colorBy");
+		const iconBy = config.getPropertyId("iconBy");
+		// Bases saved before the two options used one property for both.
+		const legacy = colorBy || iconBy ? null : config.getPropertyId("styleBy");
+		const colorField = colorBy ?? legacy;
+		const iconField = iconBy ?? legacy;
+		this.colorField = colorField ?? "";
+		this.iconField = iconField ?? "";
 		this.size = Math.max(0, Math.min(100, config.getNumber("cellSize", 40)));
 		const online = config.getBoolean("tiles", false);
 		if (online && !this.tiles) {
@@ -188,7 +236,8 @@ class MapView extends BasesView {
 						path: entry.file.path,
 						name: entry.file.basename,
 						position,
-						value: style ? (strings(entry.getValue(style))[0] ?? "") : "",
+						colorValue: colorField ? (strings(entry.getValue(colorField))[0] ?? "") : "",
+						iconValue: iconField ? (strings(entry.getValue(iconField))[0] ?? "") : "",
 					});
 				}
 			}
@@ -211,6 +260,38 @@ class MapView extends BasesView {
 				{ padding: [32, 32], maxZoom: 15 },
 			);
 	}
+	private colorLook({ colorValue }: LocationNote) {
+		return appearance(
+			this.snapshot,
+			this.runtime.doc,
+			this.colorField,
+			colorValue,
+			this.valueStyles()[this.colorField]?.[colorValue]?.color,
+		);
+	}
+	private look(item: LocationNote) {
+		return {
+			...this.colorLook(item),
+			icon: markerIcon(this.snapshot, this.iconField, item.iconValue, isKnownIcon),
+		};
+	}
+	private showNotes(group: LocationNote[], marker: Leaflet.Marker, choose: (path: string) => void) {
+		const rect = marker.getElement()?.getBoundingClientRect();
+		if (!rect) return;
+		this.menu?.hide();
+		const menu = new Menu();
+		this.menu = menu;
+		for (const item of group) {
+			const option = this.look(item);
+			menu.addItem((row) =>
+				row
+					.setTitle([item.path, option.label].filter(Boolean).join(" · "))
+					.setIcon(option.icon)
+					.onClick(() => choose(item.path)),
+			);
+		}
+		menu.showAtPosition({ x: rect.left, y: rect.bottom }, this.runtime.doc);
+	}
 	private draw() {
 		const { map, lib, markers } = this;
 		if (!map || !lib || !markers) return;
@@ -219,24 +300,18 @@ class MapView extends BasesView {
 		for (const group of groupPoints(this.items, (item) => map.project(item.position), this.size)) {
 			const first = group[0];
 			if (!first) continue;
-			const visual = appearance(this.snapshot, this.runtime.doc, this.field, first.value);
+			const visual = this.look(first);
 			const cluster = group.length > 1;
 			const title = cluster
 				? `${group.length} notes`
 				: [first.name, visual.label, visual.description].filter(Boolean).join(" · ");
 			const content = this.runtime.doc.createElement("span");
 			const sharedColor = group.every(
-				(item, index) =>
-					index === 0 ||
-					appearance(this.snapshot, this.runtime.doc, this.field, item.value).color ===
-						visual.color,
+				(item, index) => index === 0 || this.colorLook(item).color === visual.color,
 			);
 			if (sharedColor) content.style.setProperty("--unimian-marker", visual.color);
 			if (cluster) content.textContent = String(group.length);
-			else {
-				setIcon(content, visual.icon);
-				if (!content.firstChild) setIcon(content, "map-pin");
-			}
+			else setIcon(content, visual.icon);
 			const marker = lib
 				.marker(first.position, {
 					title,
@@ -246,25 +321,17 @@ class MapView extends BasesView {
 			marker.getElement()?.append(content);
 			marker.getElement()?.setAttribute("aria-label", title);
 			marker.on("click", () => {
+				if (cluster) this.showNotes(group, marker, (path) => openPath(this.app, path));
+				else openPath(this.app, first.path);
+			});
+			marker.on("contextmenu", ({ originalEvent }: Leaflet.LeafletMouseEvent) => {
+				const open = (path: string) => showOpenFileMenu(this.app, path, originalEvent);
 				if (!cluster) {
-					openPath(this.app, first.path);
+					open(first.path);
 					return;
 				}
-				const rect = marker.getElement()?.getBoundingClientRect();
-				if (!rect) return;
-				this.menu?.hide();
-				const menu = new Menu();
-				this.menu = menu;
-				for (const item of group) {
-					const option = appearance(this.snapshot, this.runtime.doc, this.field, item.value);
-					menu.addItem((row) =>
-						row
-							.setTitle([item.path, option.label].filter(Boolean).join(" · "))
-							.setIcon(option.icon)
-							.onClick(() => openPath(this.app, item.path)),
-					);
-				}
-				menu.showAtPosition({ x: rect.left, y: rect.bottom });
+				originalEvent.preventDefault();
+				this.showNotes(group, marker, open);
 			});
 		}
 	}

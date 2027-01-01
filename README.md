@@ -355,9 +355,19 @@ their existing explicit colors, local styles or theme defaults. Objects and Prop
 have no direct adapter.
 
 Add **Map** to a Base and choose **Coordinates**. Use latitude followed by longitude,
-as text (`"-6.2, 106.8"`) or a two-item list (`[-6.2, 106.8]`). Select **Style by** to use
-a Unitie option's color, icon, display label and description. The stored value remains unchanged.
+as text (`"-6.2, 106.8"`) or a two-item list (`[-6.2, 106.8]`).
 Markers open the source notes. Only entries returned by Bases appear.
+
+Under **Markers**, choose two independent properties:
+
+- **Color property** selects the marker color: first the Unitie option color, then the value
+  itself when it is a color such as `#268bd2`, then your `valueStyles` color, then an automatic
+  color for that text. Without a value, the marker uses the theme accent. Unitie also supplies
+  the display label and description. The stored value remains unchanged.
+- **Icon property** names the marker icon, for example `icon: coffee`. The icon of a matching
+  Unitie option comes first, then the value itself. Names Obsidian does not know show a pin.
+
+Bases saved with **Style by** keep using that property for both until you choose a new option.
 
 Thanks to [Obsidian Maps](https://github.com/obsidianmd/obsidian-maps) for the property-driven
 map design, [WilliamsJack](https://github.com/obsidianmd/obsidian-maps/pull/65) for identifying
@@ -368,6 +378,7 @@ for the configurable clustering proposal.
 Tile requests disclose your IP and the viewed area to the tile server. Use **Fit markers**
 to restore the extent. Grouping uses screen cells. Set cell size to zero to keep only
 coincident markers grouped. Select a group to open a note from its menu.
+Right-click a marker for preview and open options; a group asks for the note first.
 
 A group keeps its marker border color when all member colors match. Groups with
 mixed colors use the theme accent and display the number of notes.
