@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/parkisutama/obsidian-unimian/compare/0.1.0...0.1.1) (2027-01-01)
+
+
+### Added
+
+* **map:** add marker styling options and right-click menus ([#41](https://github.com/parkisutama/obsidian-unimian/issues/41)) ([1676cb8](https://github.com/parkisutama/obsidian-unimian/commit/1676cb84cbb6a1e4af27be40855558216d0f331f))
+
 ## [0.1.0](https://github.com/parkisutama/obsidian-unimian/compare/0.0.1...0.1.0) (2027-01-01)
 
 
