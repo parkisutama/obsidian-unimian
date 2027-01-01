@@ -28,3 +28,4 @@ coverage/
 
 # Markdown lint cache
 .rumdl_cache
+.termul/
