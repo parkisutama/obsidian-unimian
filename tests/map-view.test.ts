@@ -3,7 +3,8 @@
 // Copyright (C) 2027 Parkis Utama
 
 import { expect, it, vi } from "vitest";
-import { mapDescriptor } from "../src/views/map";
+import { createMapDescriptor } from "../src/views/map";
+import { NullValue } from "./fixtures/obsidian";
 
 it("mounts Leaflet offline, updates the marker on Unitie changes and releases the view", async () => {
 	const root = document.body.appendChild(document.createElement("div"));
@@ -27,7 +28,7 @@ it("mounts Leaflet offline, updates the marker on Unitie changes and releases th
 		config: { getAsPropertyId: (key: string) => "note." + key, get: () => undefined },
 		data: { groupedData: [{ entries: [entry] }] },
 	};
-	const view = mapDescriptor.factory(controller as never, root);
+	const view = createMapDescriptor(() => ({})).factory(controller as never, root);
 	view.onload();
 	try {
 		const marker = () => root.querySelector(".unimian-map-pin");
@@ -72,7 +73,7 @@ it("colors coincident notes only while their resolved Unitie colors agree", asyn
 		config: { getAsPropertyId: (key: string) => `note.${key}`, get: () => undefined },
 		data: { groupedData: [{ entries }] },
 	};
-	const view = mapDescriptor.factory(controller as never, root);
+	const view = createMapDescriptor(() => ({})).factory(controller as never, root);
 	view.onload();
 	try {
 		const cluster = () => root.querySelector<HTMLElement>(".unimian-map-pin > span");
@@ -100,7 +101,7 @@ function viewportFixture() {
 		config: { getAsPropertyId: () => "note.coordinates", get: () => undefined },
 		data: { groupedData: [{ entries }] },
 	};
-	const view = mapDescriptor.factory(controller as never, root);
+	const view = createMapDescriptor(() => ({})).factory(controller as never, root);
 	const canvas = root.querySelector<HTMLElement>(".unimian-map-canvas");
 	if (!canvas) throw new Error("Map canvas missing");
 	const map = () => (view as unknown as { map: import("leaflet").Map }).map;
@@ -174,4 +175,105 @@ it("pans with captured pointer events in a foreign document", async () => {
 		view.onunload();
 		root.remove();
 	}
+});
+
+type Option = { color?: string; icon?: string };
+
+async function expectMarker(
+	keys: Record<string, string>,
+	note: Record<string, unknown>,
+	expected: { color: string; icon: string; title?: string },
+	{
+		option,
+		valueStyles = {},
+	}: {
+		option?: (value: string) => Option | undefined;
+		valueStyles?: Record<string, Record<string, { color: string }>>;
+	} = {},
+) {
+	const root = document.body.appendChild(document.createElement("div"));
+	const api = {
+		version: 1,
+		subscribe: () => () => {},
+		getSnapshot: async () => ({ getOption: (_key: string, value: string) => option?.(value) }),
+	};
+	const entry = {
+		file: { path: "Cafe.md", basename: "Cafe" },
+		getValue: (key: string) =>
+			key === "note.coordinates" ? "0,0" : (note[key.slice("note.".length)] ?? null),
+	};
+	const configured: Record<string, string> = { coordinates: "coordinates", ...keys };
+	const controller = {
+		app: { plugins: option ? { getPlugin: () => ({ api }) } : {}, workspace: {} },
+		config: {
+			getAsPropertyId: (key: string) => (configured[key] ? `note.${configured[key]}` : null),
+			get: () => undefined,
+		},
+		data: { groupedData: [{ entries: [entry] }] },
+	};
+	const view = createMapDescriptor(() => valueStyles).factory(controller as never, root);
+	view.onload();
+	try {
+		await vi.waitFor(() => {
+			const marker = root.querySelector(".unimian-map-pin");
+			const content = marker?.querySelector<HTMLElement>(":scope > span");
+			expect(content?.style.getPropertyValue("--unimian-marker")).toBe(expected.color);
+			expect(content?.querySelector("svg")?.getAttribute("data-icon")).toBe(expected.icon);
+			if (expected.title) expect(marker?.getAttribute("aria-label")).toBe(expected.title);
+		});
+	} finally {
+		view.onunload();
+		root.remove();
+	}
+}
+
+it("takes color and icon from separate properties", async () => {
+	await expectMarker(
+		{ colorBy: "status", iconBy: "icon" },
+		{ status: "todo", icon: "coffee" },
+		{ color: "#123456", icon: "coffee" },
+		{ option: (value) => (value === "todo" ? { color: "#123456" } : undefined) },
+	);
+});
+
+it("keeps a saved style property working for color and icon", async () => {
+	await expectMarker(
+		{ styleBy: "kind" },
+		{ kind: "park" },
+		{ color: "#123456", icon: "trees" },
+		{ option: () => ({ color: "#123456", icon: "trees" }) },
+	);
+});
+
+it("ignores the saved style property once a new option is set", async () => {
+	await expectMarker(
+		{ styleBy: "kind", iconBy: "icon" },
+		{ kind: "park", icon: "coffee" },
+		{ color: "var(--interactive-accent)", icon: "coffee" },
+	);
+});
+
+it("treats a missing property as no value", async () => {
+	await expectMarker(
+		{ colorBy: "status", iconBy: "icon" },
+		{ status: new NullValue(), icon: new NullValue() },
+		{ color: "var(--interactive-accent)", icon: "map-pin", title: "Cafe" },
+	);
+});
+
+it("shows a pin for an icon Obsidian does not know", async () => {
+	await expectMarker(
+		{ iconBy: "icon" },
+		{ icon: "unknown-thing" },
+		{ color: "var(--interactive-accent)", icon: "map-pin" },
+	);
+});
+
+it("colors from value styles keyed by the full property id", async () => {
+	await expectMarker(
+		{ colorBy: "status" },
+		{ status: "todo" },
+		{ color: "#111111", icon: "map-pin" },
+		{ valueStyles: { "note.status": { todo: { color: "#111111" } } } },
+	);
 });

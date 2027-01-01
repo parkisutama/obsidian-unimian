@@ -12,7 +12,7 @@ import { type ViewDescriptor, ViewRegistry } from "./viewRegistry";
 import { BASES_CALENDAR_VIEW_ID, createCalendarViewRegistration } from "./views/BasesCalendarView";
 import { BASES_SWIMLANE_VIEW_ID, createSwimlaneViewRegistration } from "./views/BasesSwimlaneView";
 import { BASES_GANTT_VIEW_ID, createGanttViewRegistration } from "./views/gantt";
-import { mapDescriptor } from "./views/map";
+import { createMapDescriptor } from "./views/map";
 import { BASES_STICKY_NOTE_VIEW_ID, createStickyNoteViewRegistration } from "./views/sticky-note";
 import { migratePath, pruneMissing } from "./views/sticky-note/pinStore";
 import { BASES_TIMELINE_VIEW_ID, createTimelineViewRegistration } from "./views/timeline";
@@ -72,7 +72,7 @@ export default class UnimianPlugin extends Plugin {
 		const stickyNote = createStickyNoteViewRegistration(this);
 
 		return [
-			mapDescriptor,
+			createMapDescriptor(() => this.settings.valueStyles),
 			{
 				id: BASES_SWIMLANE_VIEW_ID,
 				name: swimlane.name,
