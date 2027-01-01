@@ -302,3 +302,22 @@ Ubuntu, feat/unitie-map, local changes over d86c4c615a07c9a59ea897746a104486327b
   production build, artifact verification, conformance (20/20, temporary index)
   and git diff --check passed.
 - Next owner is the maintainer: code checkpoint commit, then native acceptance.
+
+### 2027-01-01 — Native Map acceptance in Univault (desktop)
+
+Ubuntu, Obsidian 1.16.2, build of 630e71a plus the uncommitted tile style fix.
+
+- Found and fixed: Obsidian image rules collapsed OSM tiles to zero width and
+  rounded their corners. tests/map-styles.test.ts failed on the old CSS.
+  tsc, Biome (errors), Vitest (1214/1214), build and artifact verification passed.
+- Passed natively: coordinates and skipping, cluster colors, cluster menu labels,
+  marker opens note, tiles and attribution, dark theme, hidden tab then return,
+  popout mouse pan (synthetic Electron input). Unitie fallback was only simulated
+  by clearing the view snapshot.
+- Open: "ResizeObserver loop completed with undelivered notifications" appears
+  when the plugin reloads with a Map tab open.
+- Not checked: touch and mobile, real Unitie reload or disable, opening a note
+  from the cluster menu, fallback in other views.
+- Univault keeps the new build and the folder "Unimian Map QA (sementara)".
+  Previous plugin artifacts: /tmp/unimian-prev.BaUi2d.
+- Next owner is the maintainer. No push or release.

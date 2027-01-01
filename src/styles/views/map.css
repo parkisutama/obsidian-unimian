@@ -22,9 +22,11 @@
 	left: 0;
 	top: 0;
 }
-.unimian-map .leaflet-tile {
+/* Outranks Obsidian's `.workspace-leaf-content img:not([width])`. */
+.unimian-map .unimian-map-canvas img.leaflet-tile {
 	max-width: none;
 	max-height: none;
+	border-radius: 0;
 	pointer-events: none;
 }
 .unimian-map .leaflet-marker-pane {
