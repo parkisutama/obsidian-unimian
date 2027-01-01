@@ -4,7 +4,7 @@
 disable = ["MD013"]
 
 # CHANGELOG.md is written by the release tooling in its own format.
-exclude = [".git", ".github", "node_modules", "dist", "coverage", ".claude", "CHANGELOG.md"]
+exclude = [".git", ".github", "node_modules", "dist", "coverage", ".claude", "CHANGELOG.md", "skills"]
 
 respect-gitignore = true
 
