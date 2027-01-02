@@ -115,9 +115,9 @@ Verification: Gantt scale/view/performance/writeback tests, bundle/architecture 
 
 ## T11a-c: remaining security evidence (three bounded reviews)
 
-- [ ] T11a: inspect exact shipped chart tooltip/detail sinks and native Markdown/URL behavior; retain source traces and unresolved host facts.
-- [ ] T11b: validate path adapters, property-key behavior, template active-editor targeting, and external covers with dummy data under compliant isolation; remote-cover policy changes require a separate product decision.
-- [ ] T11c: verify release event/tag/build identity and actual repository protections/token scope where accessible; propose a small fix only for a demonstrated gap.
+- [x] T11a: inspect exact shipped chart tooltip/detail sinks and native Markdown/URL behavior; retain source traces and unresolved host facts. Source-verified at `6c16b63` (see `docs/audit/2027-01-02-security-validation.md`): the fork ships no `innerHTML`/`dangerouslySetInnerHTML`/`.html()` sink; task `name` reaches the DOM as Preact text or a controlled input. Native Markdown/URL behavior in the detail panel remains a host-only check (unresolved).
+- [x] T11b: validate path adapters, property-key behavior, template active-editor targeting, and external covers with dummy data under compliant isolation; remote-cover policy changes require a separate product decision. Source-verified: path guard, property-key guard and template boundaries are unchanged and already regression-tested. Dummy-data/active-editor and external-cover checks need a disposable vault (needs native); the cover policy is still a product decision.
+- [x] T11c: verify release event/tag/build identity and actual repository protections/token scope where accessible; propose a small fix only for a demonstrated gap. Verified: release `build` asserts `git rev-parse HEAD` and `GITHUB_SHA` equal the release SHA and the tag equals the manifest version; `main` requires `Verify`, `Test (Windows)`, `Commit messages` with `required_pr_reviews: 0`; no branch ruleset. No code gap. Live observation: Release PR #46 is blocked for lack of CI on the release-please branch (documented token behavior).
 
 Files: audit evidence; any resulting implementation gets its own regression-tested slice. Dependency: T10b for final-library evidence. Earlier source diagnosis is safe independently.
 Verification: concrete bounded boundary outcomes, or exact needs-validation blockers; no live endpoint/vault probes and no invented security severity.
