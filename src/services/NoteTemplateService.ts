@@ -159,12 +159,9 @@ export class NoteTemplateService {
 		const yaml = match[1] ?? "";
 		const body = content.slice(match[0].length);
 		try {
-			const parsed = parseYaml(yaml);
-			return {
-				frontmatter:
-					parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {},
-				body,
-			};
+			const parsed: unknown = parseYaml(yaml);
+			const isProperties = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+			return { frontmatter: isProperties ? (parsed as Record<string, unknown>) : {}, body };
 		} catch {
 			new Notice("Could not parse the template frontmatter.");
 			return { frontmatter: {}, body };
