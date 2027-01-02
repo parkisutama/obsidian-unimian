@@ -7,7 +7,7 @@ workstream was completed; existing `.base` files using `wise-view-gantt` need a 
 Baseline branch: `dev`
 Prepared: 2026-09-20
 Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
-Plan: [../../tasks/gantt-frappe-removal/plan.md](../../tasks/gantt-frappe-removal/plan.md)
+Plan: [gantt-frappe-removal/plan.md](gantt-frappe-removal/plan.md)
 Tasks: [../../tasks/gantt-frappe-removal/todo.md](../../tasks/gantt-frappe-removal/todo.md)
 
 ## 1. Objective

@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript strict, Preact, `@jaeungkim/gantt-chart` 1.7.0, Obsidian Bases API, Vitest with happy-dom.
 
-**Spec:** [Gantt schedule health](../../../docs/specs/gantt-schedule-health.md). Shared exports: [roadmap](roadmap.md).
+**Spec:** [Gantt schedule health](../gantt-schedule-health.md). Shared exports: [roadmap](../../../tasks/gantt/packages/roadmap.md).
 
 ## Global Constraints
 

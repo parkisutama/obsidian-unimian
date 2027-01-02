@@ -1,6 +1,6 @@
 # Tasks: Swimlane code quality and organization
 
-Plan: [plan.md](plan.md)
+Plan: [../../docs/specs/swimlane/plan.md](../../docs/specs/swimlane/plan.md)
 Specification: [../../docs/specs/swimlane.md](../../docs/specs/swimlane.md)
 
 ## Phase 1: Characterize current behavior

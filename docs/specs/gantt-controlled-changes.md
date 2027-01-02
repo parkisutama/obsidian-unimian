@@ -3,7 +3,7 @@
 Status: Approved in principle by the maintainer · 2026-12-26. Implementation follows the roadmap.
 Builds on [schedule health](gantt-schedule-health.md) and [dependency analysis](gantt-dependency-analysis.md).
 Source decisions: [dependency plan](../../tasks/gantt/dependency-task-logic.md).
-Implementation: [package 3 plan](../../tasks/gantt/packages/package-3-controlled-changes.md).
+Implementation: [package 3 plan](gantt-controlled-changes/plan.md).
 
 ## 1. Intent
 

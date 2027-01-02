@@ -1,6 +1,6 @@
 # Tasks: Calendar code quality and organization
 
-Plan: [plan.md](plan.md)
+Plan: [../../docs/specs/calendar/plan.md](../../docs/specs/calendar/plan.md)
 Specification: [../../docs/specs/calendar.md](../../docs/specs/calendar.md)
 
 Status: CAL-001 through CAL-004 complete; CAL-005 awaits maintainer native testing.

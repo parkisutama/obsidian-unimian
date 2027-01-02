@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript strict, Preact, Vitest, happy-dom, `@jaeungkim/gantt-chart` 1.7.0.
 
-**Spec:** [docs/specs/gantt-dependency-analysis.md](../../../docs/specs/gantt-dependency-analysis.md). Shared exports: [roadmap](roadmap.md).
+**Spec:** [docs/specs/gantt-dependency-analysis.md](../gantt-dependency-analysis.md). Shared exports: [roadmap](../../../tasks/gantt/packages/roadmap.md).
 
 ## Global Constraints
 

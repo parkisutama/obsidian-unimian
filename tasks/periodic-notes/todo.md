@@ -1,6 +1,6 @@
 # Tasks: Native periodic notes for Calendar
 
-Plan: [plan.md](plan.md)
+Plan: [../../docs/specs/periodic-notes/plan.md](../../docs/specs/periodic-notes/plan.md)
 Specification: [../../docs/specs/periodic-notes.md](../../docs/specs/periodic-notes.md)
 Sequencing: does not start until `docs/specs/note-template.md` is Done (see `../../ROADMAP.md`).
 

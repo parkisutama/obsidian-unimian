@@ -1,6 +1,6 @@
 # Tasks: Timeline native sort/group adoption
 
-Plan: [plan.md](plan.md)
+Plan: [../../docs/specs/timeline/plan.md](../../docs/specs/timeline/plan.md)
 Specification: [../../docs/specs/timeline.md](../../docs/specs/timeline.md)
 
 ## Phase 1: Row-order contract

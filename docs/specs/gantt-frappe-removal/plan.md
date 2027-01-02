@@ -1,8 +1,8 @@
 # Implementation plan: Remove Frappe Gantt
 
 Status: Approved 2026-09-20
-Specification: [../../docs/specs/gantt-frappe-removal.md](../../docs/specs/gantt-frappe-removal.md)
-Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
+Specification: [../gantt-frappe-removal.md](../gantt-frappe-removal.md)
+Roadmap: [../../../ROADMAP.md](../../../ROADMAP.md)
 Baseline: branch `dev`
 
 ## Overview

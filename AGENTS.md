@@ -1,13 +1,33 @@
 # AGENTS.md — Unimian
 
-Use the [Univeritas engineering standard](https://github.com/parkisutama/obsidian-univeritas/blob/main/docs/obsidian-plugin-engineering-standard.md) for shared tooling, quality gates and releases. Follow the local rules below for product constraints and contributor responsibilities.
+## Development routing
 
-## Project Context & Identity
+1. Check the target repository, branch, HEAD and local changes. Preserve unfinished work. Read the local constraints below before editing.
+2. Use `skills/univeritas-route/SKILL.md` to choose one method for the requested outcome. Read only the relevant plan, decisions, source and tests. Respect scope limits such as “review saja”.
+3. Resume an existing task branch or start a short-lived GitHub Flow branch before new artifacts. Keep shared tooling changes separate from product work.
+4. For stage 6, use `docs/specs/<slug>/plan.md` relative to the plugin root. Use the same lowercase kebab-case slug across plugins. This overrides skill defaults and dated filenames.
+5. For the Univeritas quality roadmap, open or update `docs/specs/quality-roadmap/plan.md`. Reuse existing task registers. Create adjacent `spec.md` or `tasks.md` only as needed.
+6. Resolve the current worktree with `git rev-parse --show-toplevel`. Check `git worktree list` for pending work. Move plans as regular files. Leave no symlink or redirect. Start a dependent worktree from a commit containing the plan, or coordinate with the current writer first.
 
-You are an expert TypeScript developer and Obsidian API specialist assisting in the development of **Unimian**, an Obsidian Community Plugin.
-Unimian is a task-management-agnostic view enrichment plugin for Obsidian Bases. It provides richer data visualizations (Calendar, Swimlane, Gantt) without enforcing any specific task management workflow.
+Use the approved PRD, SPEC and ADRs for decisions. Record G1 in the PRD, G2 in the SPEC or bounded PR, and G3 in the release record or patch PR. Reuse explicit decisions within their scope. Never infer approval from a prompt example, elapsed time or passing tests.
 
-### Core Philosophy
+## Quality and handoff
+
+- Follow the [engineering standard](https://github.com/parkisutama/obsidian-univeritas/blob/main/docs/obsidian-plugin-engineering-standard.md) and [quality roadmap](https://github.com/parkisutama/obsidian-univeritas/blob/main/docs/quality-roadmap.md#repository-handoff). In the local Univeritas workspace, prefer the checked-out copies in `../docs/`. Standalone checkouts use their own tracked configuration.
+- Use Node from `.node-version`, pnpm from `package.json` and shared pins from `conformance/toolchain.json`. Install with `pnpm install --frozen-lockfile`. Propose shared tool, workflow and skill changes in Univeritas first.
+- Work one testable task at a time. Reproduce defects with a failing regression test. Preserve data, identifiers, SPDX notices and platform constraints. Update affected documentation and link the task to evidence.
+- Run focused tests and `pnpm run check` per task. Run `pnpm run verify` before integration or push. Check peers and audit the full graph for dependency changes. Report failures and skipped checks. Never bypass hooks or weaken gates.
+- Keep credentials, private vault data and raw session logs out of reports and delegated work. Do not read secrets. Treat `dev`, `deploy` and native scripts as potential vault writes. Verify the authorized test target first.
+- Follow the repository's explicit permissions. Review the staged diff and use Conventional Commits when authorized. A local commit grants no permission to push, open a PR, merge, change remotes, deploy or release.
+- Record branch, tested SHA, results, native gaps, blockers and next action in the applicable local handoff. Distinguish local checks, hosted CI and native Obsidian acceptance.
+- For a progress report, verify the Univeritas root. If the worktree is elsewhere, inspect the parent of the primary plugin checkout from `git worktree list`. From the verified Univeritas root, follow `docs/progress/README.md` and update only `docs/progress/<manifest.id>.md`. Preserve history. If unavailable, return a draft and state that it was not saved.
+
+## Read first
+
+Read `docs/handoff/README.md` and `docs/handoff/current.md` on the active branch. Use the view-specific contract and [write access decision](docs/architecture/view-write-access.md).
+Unimian enriches Obsidian Bases with Calendar, Swimlane, Gantt, Timeline and Sticky Note views on desktop and mobile.
+
+## Product invariants
 
 - **Read-only by default.** Views may write only as described in the [view write access decision](docs/architecture/view-write-access.md). Do not impose a task schema, manage task states or create task hierarchies.
 - **View Enrichment Only:** All logic related to task creation, quick capture, natural language date parsing, and recurrence algorithms has been intentionally stripped from the original codebase. Do not reintroduce them.
@@ -27,17 +47,7 @@ This project is a heavily modified derivative work. When generating or modifying
    - Integration: the optional Unitie metadata API v1, read only through `src/integrations/UnitieAdapter.ts`. It replaced Pretty Properties; do not reintroduce it.
    - Objective: use Unitie option colors, labels, order and descriptions when the plugin is present. Without it, fall back to explicit colors, `valueStyles` or theme defaults.
 
-## Technical Environment & Tooling
-
-- **Language:** TypeScript (`"strict": true`).
-- **Target:** Obsidian Desktop and Mobile (`isDesktopOnly: false`).
-- **Bundler:** esbuild (Output: `dist/`).
-- **Libraries:**
-  - `obsidian` (Obsidian Plugin API)
-  - `@jaeungkim/gantt-chart` and `preact` (Gantt chart visualization)
-  - `fullcalendar` (Calendar visualization)
-
-## AI Agent Directives
+## Product constraints
 
 ### 1. Feature Development (Do's)
 
@@ -70,7 +80,6 @@ This project is a heavily modified derivative work. When generating or modifying
 
 ## Agent handoff
 
-- Before starting work, read `docs/handoff/README.md` and `docs/handoff/current.md` when present on the current branch, then inspect the actual Git status and HEAD.
 - Ubuntu is the primary development environment; Windows is for native Windows acceptance on the same feature branch and an explicitly recorded code commit.
 - Use one active writer per handoff turn. Fetch and fast-forward before taking a turn; stop on divergence or unrelated dirty work.
 - Record commands, results, blockers, tested code SHA, and the next owner in the handoff. A handoff-only commit does not establish that its parent code passed tests.
@@ -89,10 +98,3 @@ Releases follow the workspace engineering standard. The human release gate is me
     4. Leave `Decision: pending`. Only the maintainer sets `approved`.
 - When `minAppVersion` changes, add `"<next version>": "<new minAppVersion>"` to `versions.json` in the Release PR. `pnpm run verify` fails until it is there.
 - A patch release needs no release record; the Release PR description is enough.
-
-## Development routing
-
-For development, audit and review requests, use the local stage and prompt map in `skills/univeritas-route/SKILL.md`.
-Choose one method from the requested outcome and existing evidence. Preserve this plugin's constraints.
-For shared tooling changes and outstanding findings, consult the [Univeritas quality roadmap](https://github.com/parkisutama/obsidian-univeritas/blob/main/docs/quality-roadmap.md#repository-handoff).
-Respect explicit limits such as “review saja”. A prompt cue does not authorize merging, publishing or recording an owner's decision.

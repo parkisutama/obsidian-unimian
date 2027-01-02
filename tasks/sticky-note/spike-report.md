@@ -1,7 +1,7 @@
 # Spike report: masonry layout (STICKY-001)
 
 Branch: `spike/sticky-note-masonry` (never merged; findings folded into `docs/specs/sticky-note.md` and the real implementation)
-Plan: [plan.md](plan.md) Phase 0
+Plan: [../../docs/specs/sticky-note/plan.md](../../docs/specs/sticky-note/plan.md) Phase 0
 Spec: [../../docs/specs/sticky-note.md](../../docs/specs/sticky-note.md) §8.1
 
 ## Attempt 1 (2026-09-22): CSS multi-column — failed native testing

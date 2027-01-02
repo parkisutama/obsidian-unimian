@@ -1,8 +1,8 @@
 # Implementation plan: Cross-view performance verification
 
 Status: Phases 1-3 complete; native acceptance pending
-Specification: [../../docs/specs/performance.md](../../docs/specs/performance.md)
-Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
+Specification: [../performance.md](../performance.md)
+Roadmap: [../../../ROADMAP.md](../../../ROADMAP.md)
 Baseline: branch `dev`
 Sequencing: does not start until Swimlane, Calendar, Gantt, and Timeline's workstreams are Done
 (see `ROADMAP.md`).

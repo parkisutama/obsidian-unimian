@@ -1,6 +1,6 @@
 # Schedule tracking implementation plan
 
-Source: [behavior and acceptance cases](../../docs/specs/gantt-schedule-tracking.md).
+Source: [behavior and acceptance cases](../gantt-schedule-tracking.md).
 
 1. Test the nine completed outcomes, historical cutoffs, missing data and floating dates in the pure core.
 2. In parallel, map opt-in Bases settings, retain original values and disable writes on alias conflicts.

@@ -1,6 +1,6 @@
 # Tasks: Gantt code quality, dependency editing, and the listener leak
 
-Plan: [plan.md](plan.md)
+Plan: [../../docs/specs/gantt-frappe/plan.md](../../docs/specs/gantt-frappe/plan.md)
 Specification: [../../docs/specs/gantt-frappe.md](../../docs/specs/gantt-frappe.md)
 
 > **Superseded 2026-09-20: the Frappe Gantt view was removed** ([removal workstream](../gantt-frappe-removal/todo.md)); the tasks below are history and will not be resumed.

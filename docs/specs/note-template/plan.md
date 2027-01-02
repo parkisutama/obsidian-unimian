@@ -1,8 +1,8 @@
 # Implementation plan: General note-template creation
 
 Status: Done 2026-09-21 (native-accepted with waivers)
-Specification: [../../docs/specs/note-template.md](../../docs/specs/note-template.md)
-Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
+Specification: [../note-template.md](../note-template.md)
+Roadmap: [../../../ROADMAP.md](../../../ROADMAP.md)
 Baseline: branch `dev`
 Sequencing: the Performance dependency was waived by the maintainer on 2026-09-21.
 

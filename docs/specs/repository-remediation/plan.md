@@ -1,8 +1,8 @@
 # Repository remediation implementation plan
 
 Date: 2026-11-16. Base: `main` at `a53bfe9`.
-Source: [repository audit](../docs/audit/2026-11-16-repository-audit.md).
-Task checklist: [todo.md](todo.md).
+Source: [repository audit](../../audit/2026-11-16-repository-audit.md).
+Task checklist: [../../../tasks/todo.md](../../../tasks/todo.md).
 
 ## Scope and working method
 

@@ -1,8 +1,8 @@
 # Implementation plan: Gantt code quality, dependency editing, and the listener leak
 
 Status: Superseded 2026-09-20 — the Frappe Gantt view was removed (see [gantt-frappe-removal](../gantt-frappe-removal/plan.md)); kept as history
-Specification: [../../docs/specs/gantt-frappe.md](../../docs/specs/gantt-frappe.md)
-Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
+Specification: [../gantt-frappe.md](../gantt-frappe.md)
+Roadmap: [../../../ROADMAP.md](../../../ROADMAP.md)
 Baseline: branch `dev`
 
 ## Overview

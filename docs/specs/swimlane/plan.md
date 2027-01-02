@@ -1,8 +1,8 @@
 # Implementation plan: Swimlane code quality and organization
 
 Status: Draft; implementation requires approval
-Specification: [../../docs/specs/swimlane.md](../../docs/specs/swimlane.md)
-Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
+Specification: [../swimlane.md](../swimlane.md)
+Roadmap: [../../../ROADMAP.md](../../../ROADMAP.md)
 Baseline: branch `dev`
 
 ## Overview

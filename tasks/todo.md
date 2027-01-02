@@ -1,6 +1,6 @@
 # Repository remediation tasks
 
-Plan and branch decisions: [plan.md](plan.md).
+Plan and branch decisions: [../docs/specs/repository-remediation/plan.md](../docs/specs/repository-remediation/plan.md).
 Sizes refer to expected hand-edited files, excluding generated lockfile churn.
 
 ## Current execution state (2026-11-17)

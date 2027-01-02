@@ -1,8 +1,8 @@
 # Implementation plan: Native periodic notes for Calendar
 
 Status: Draft; implementation requires approval
-Specification: [../../docs/specs/periodic-notes.md](../../docs/specs/periodic-notes.md)
-Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
+Specification: [../periodic-notes.md](../periodic-notes.md)
+Roadmap: [../../../ROADMAP.md](../../../ROADMAP.md)
 Baseline: branch `dev`
 Sequencing: starts only after `docs/specs/note-template.md` is Done.
 

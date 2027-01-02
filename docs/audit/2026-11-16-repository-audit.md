@@ -239,7 +239,7 @@ Completion requires all direct packages on verified current stable versions, res
 
 ## Implementation handoff
 
-The maintainer requested an easiest-first implementation plan and branch relevance review. See [the implementation plan](../../tasks/plan.md) and [task checklist](../../tasks/todo.md) for prerequisites, verification, GitHub Flow/release-please boundaries, and completed branch cleanup. The repository-state table above is the original audit snapshot; it is not the post-cleanup branch inventory.
+The maintainer requested an easiest-first implementation plan and branch relevance review. See [the implementation plan](../specs/repository-remediation/plan.md) and [task checklist](../../tasks/todo.md) for prerequisites, verification, GitHub Flow/release-please boundaries, and completed branch cleanup. The repository-state table above is the original audit snapshot; it is not the post-cleanup branch inventory.
 
 Track TypeScript support through [typescript-eslint #10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940). On 2026-11-16 the issue remains open, but its external-API blocker label has been removed and maintainers report work-in-progress TS7.1 integration. Keep the supported TS6 toolchain as an explicit temporary exception until stable support is published; the original absence-of-API explanation should not be treated as a current verified blocker.
 

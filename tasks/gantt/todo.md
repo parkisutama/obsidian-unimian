@@ -2,7 +2,7 @@
 
 Formerly named "Gantt Beta"; the task ids below keep the `GBETA-` prefix from that time, because commits and reviews refer to them.
 
-Plan: [plan.md](plan.md)
+Plan: [../../docs/specs/gantt/plan.md](../../docs/specs/gantt/plan.md)
 Specification: [../../docs/specs/gantt.md](../../docs/specs/gantt.md)
 
 ## Phase 0: Spike
@@ -510,7 +510,7 @@ before the next release.
 
 **Status:** Complete 2026-09-20. The maintainer approved replacing Frappe Gantt; the decision, its
 waivers, and the removal workstream ([spec](../../docs/specs/gantt-frappe-removal.md),
-[plan](../gantt-frappe-removal/plan.md), [tasks](../gantt-frappe-removal/todo.md)) are recorded.
+[plan](../../docs/specs/gantt-frappe-removal/plan.md), [tasks](../gantt-frappe-removal/todo.md)) are recorded.
 
 **Description:** Evaluate spec §11 with the maintainer. If met, record the decision in the spec
 and create the "Gantt Frappe removal" workstream docs (spec/plan/tasks) and ROADMAP row.

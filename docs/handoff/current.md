@@ -1,5 +1,19 @@
 # Current handoff
 
+## 2027-01-02 — Q3a tasks 2 and 4 implemented
+
+Ubuntu, Node 24.24.0, pnpm 12.10.1. Work runs in the worktree `.worktrees/unimian-q3a` under the Univeritas root, based on `1504753`.
+See the [quality roadmap plan](../specs/quality-roadmap/plan.md) for task status.
+
+- Task 2 (D1 to D3) is committed locally as `f4e472c` on `fix/swimlane-drag-and-drop`. `pnpm run verify` passed at that commit: 1,236 tests, 24 conformance checks, 54 ESLint warnings.
+- Task 4 (S1 to S3) is uncommitted on `fix/sticky-note-rendering`. `pnpm run verify` passed on that working tree: 1,237 tests, 24 conformance checks, 54 ESLint warnings. Rerun it after the commit.
+- `pnpm peers check`, `pnpm audit --audit-level high` and REUSE 3.3 passed in the worktree.
+- This checkout still holds the uncommitted plan migration from the Univeritas documentation session. It was compared with the originals and left unchanged, apart from this entry and the plan status.
+- Not run: hosted CI, Windows and native Obsidian checks. No push, deployment or release.
+- Blocked: G2 for the plan, commit permission for the remaining work, and the three card drop decisions in the plan.
+
+Next owner: maintainer for the decisions, then the Ubuntu agent for Task 1 and Task 3.
+
 ## 2027-01-02 — Univeritas tooling candidate
 
 Ubuntu, branch `chore/univeritas-standard`. The tested code commit is `ea8306f7aabe685adc11459450c8eda4135e1434`.
@@ -150,7 +164,7 @@ Current and next owner: Ubuntu integrator. User authorized parallel implementati
 Gantt dependency update. No commit, push, release or native acceptance performed.
 
 - Read handoff, checked status and HEAD, fetched origin and fast-forward checked main (up to date).
-  Preserved user-supplied skills. See [tracking plan](../../tasks/gantt/schedule-tracking.md)
+  Preserved user-supplied skills. See [tracking plan](../specs/gantt-schedule-tracking/plan.md)
   and [upgrade](../../tasks/gantt/upgrade-1.7.0.md).
 - Provisioned with `pnpm add @jaeungkim/gantt-chart@1.7.0 --save-exact --ignore-scripts --ignore-pnpmfile`
   using pnpm 12.10.1. Adapted tooltip dates and row sizing, added tracking and guarded aliases.
@@ -182,7 +196,7 @@ Code checkpoint: `2c7c1f59f16f9dfea2545c3e8358fcdc22c3f522` (merged `main` after
 - [Agent instructions](../../AGENTS.md).
 - [Protocol](README.md).
 - [Audit](../audit/2026-11-16-repository-audit.md).
-- [Implementation plan](../../tasks/plan.md).
+- [Implementation plan](../specs/repository-remediation/plan.md).
 - [Task checklist and execution evidence](../../tasks/todo.md).
 
 ## Completed work
@@ -340,7 +354,7 @@ Next owner is the maintainer for merging the Release PR.
 ### 2027-01-01 — Map marker options and right-click
 
 Ubuntu, feat/map-marker-options at cff8b47 over main 0f91353 (release 0.1.0).
-Spec: docs/specs/map.md. Plan: docs/superpowers/plans/2027-01-01-map-marker-options.md.
+Spec: docs/specs/map.md. Plan: docs/specs/map-marker-options/plan.md.
 
 - Color property and Icon property replace Style by. Right-click opens the shared note menu.
 - tsc, Biome (errors), ESLint, rumdl, Vitest with coverage (1227/1227), build,

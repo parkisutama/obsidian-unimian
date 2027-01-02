@@ -8,9 +8,9 @@
 
 **Tech Stack:** TypeScript strict, Preact, Obsidian `Modal`, `@jaeungkim/gantt-chart` 1.7.0, Vitest with happy-dom.
 
-**Spec:** [gantt-controlled-changes.md](../../../docs/specs/gantt-controlled-changes.md) (draft)
+**Spec:** [gantt-controlled-changes.md](../gantt-controlled-changes.md) (draft)
 
-**Shared contract:** [roadmap.md](roadmap.md)
+**Shared contract:** [../../../tasks/gantt/packages/roadmap.md](../../../tasks/gantt/packages/roadmap.md)
 
 ## Global Constraints
 

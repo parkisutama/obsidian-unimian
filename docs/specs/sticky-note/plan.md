@@ -1,11 +1,11 @@
 # Implementation plan: Sticky Note
 
-Status: Done (native-accepted 2026-09-23) — [record](native-acceptance.md). All phases
+Status: Done (native-accepted 2026-09-23) — [record](../../../tasks/sticky-note/native-acceptance.md). All phases
 (STICKY-001–011) complete; see `todo.md` for the full history of native-testing findings and
 fixes, several beyond the original plan's scope (extension-based content-type detection,
 incremental re-render, virtualization).
-Specification: [../../docs/specs/sticky-note.md](../../docs/specs/sticky-note.md)
-Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
+Specification: [../sticky-note.md](../sticky-note.md)
+Roadmap: [../../../ROADMAP.md](../../../ROADMAP.md)
 Baseline: branch `main` (see spec's Baseline branch note — `dev` is missing `QuickPreviewModal`)
 
 ## Overview

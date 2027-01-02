@@ -3,8 +3,8 @@
 Formerly named "Gantt Beta"; the task ids below keep the `GBETA-` prefix from that time, because commits and reviews refer to them.
 
 Status: Approved 2026-09-19 — Gate 1 passed (desktop spike)
-Specification: [../../docs/specs/gantt.md](../../docs/specs/gantt.md)
-Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
+Specification: [../gantt.md](../gantt.md)
+Roadmap: [../../../ROADMAP.md](../../../ROADMAP.md)
 Baseline: branch `dev`
 
 ## Overview

@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, Leaflet, Obsidian API, Vitest with happy-dom.
 
-**Spec:** [docs/specs/map.md](../../specs/map.md)
+**Spec:** [docs/specs/map.md](../map.md)
 
 ## Global Constraints
 

@@ -1,8 +1,8 @@
 # Implementation plan: Timeline native sort/group adoption
 
 Status: Implemented; native acceptance pending
-Specification: [../../docs/specs/timeline.md](../../docs/specs/timeline.md)
-Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
+Specification: [../timeline.md](../timeline.md)
+Roadmap: [../../../ROADMAP.md](../../../ROADMAP.md)
 Baseline: branch `dev`
 
 ## Overview
