@@ -6,12 +6,12 @@ import type { ViewRuntime } from "../../platform/dom/ViewRuntime";
 import { GANTT_SCALES, type GanttScale } from "./options";
 
 export interface GanttToolbarActions {
-	onScale(scale: GanttScale): void;
-	onToday(): void;
-	onZoomToFit(): void;
-	onAddTask(): void;
-	onCollapseAll(): void;
-	onExpandAll(): void;
+	onScale: (scale: GanttScale) => void;
+	onToday: () => void;
+	onZoomToFit: () => void;
+	onAddTask: () => void;
+	onCollapseAll: () => void;
+	onExpandAll: () => void;
 }
 
 const SCALE_LABELS: Record<GanttScale, string> = {

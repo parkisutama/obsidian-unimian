@@ -11,11 +11,7 @@ import { type ComponentChild, h } from "preact";
 import type { NormalizedValue } from "../../core/entries/NormalizedValue";
 import { type GanttPropertyDateType, readGanttDate, writeGanttDate } from "../../core/gantt/dates";
 import type { ScheduleField } from "../../core/gantt/scheduleEvidence";
-import {
-	type GanttDependencyInfo,
-	type GanttLinkedTask,
-	renderDependencySection,
-} from "./detailDependencies";
+import { type GanttDependencyInfo, renderDependencySection } from "./detailDependencies";
 import {
 	renderHealthSummary,
 	renderPerformanceSection,

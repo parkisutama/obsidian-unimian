@@ -34,8 +34,7 @@ export function valueToString(value: unknown): string {
 			return "None";
 		}
 	}
-	// For remaining types (symbol, bigint, function), use String with type assertion
-	return String(value as string | number | boolean | bigint) || "None";
+	return unsupportedText(value) || "None";
 }
 
 /**

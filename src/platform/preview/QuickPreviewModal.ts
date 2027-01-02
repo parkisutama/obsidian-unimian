@@ -25,13 +25,14 @@ import {
 	TFile,
 	type UserEvent,
 } from "obsidian";
+import { ownerDocument } from "../dom/ownerWindow";
 import { getBacklinkPaths } from "./backlinks";
 import { closeDetachedLeaf, type DetachedLeaf, openDetachedMarkdownLeaf } from "./detachedLeaf";
 
 const FRONTMATTER_BLOCK = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 
 /**
- * Toggled on `document.body` while the popup is open. Obsidian's own `.hover-popover` (Page
+ * Toggled on `ownerDocument(this.modalEl).body` while the popup is open. Obsidian's own `.hover-popover` (Page
  * Preview's Ctrl/Cmd-hover popover, triggered by the embedded leaf) sits at `--layer-popover`
  * (below `--layer-modal`), so without this it renders correctly but invisibly behind the modal.
  * Scoped to this class, active only while a Quick Preview modal is open, rather than a global
@@ -63,7 +64,7 @@ export class QuickPreviewModal extends Modal {
 		}
 
 		this.modalEl.addClass("unimian-quick-preview");
-		document.body.classList.add(ACTIVE_CLASS);
+		ownerDocument(this.modalEl).body.classList.add(ACTIVE_CLASS);
 		const { contentEl } = this;
 		contentEl.empty();
 
@@ -100,7 +101,7 @@ export class QuickPreviewModal extends Modal {
 		// Detached Markdown leaves open in the editor's native state on some mobile devices,
 		// which immediately focuses the editor and raises the software keyboard. Mobile quick
 		// preview is intentionally read-only so opening a note remains a viewing action.
-		const isMobile = document.body.classList.contains("is-mobile");
+		const isMobile = ownerDocument(this.modalEl).body.classList.contains("is-mobile");
 		const detached = isMobile ? null : await openDetachedMarkdownLeaf(this.app, file);
 		if (this.closed) {
 			if (detached) closeDetachedLeaf(detached);
@@ -126,7 +127,7 @@ export class QuickPreviewModal extends Modal {
 
 	onClose(): void {
 		this.closed = true;
-		document.body.classList.remove(ACTIVE_CLASS);
+		ownerDocument(this.modalEl).body.classList.remove(ACTIVE_CLASS);
 		if (this.detachedLeaf) {
 			closeDetachedLeaf(this.detachedLeaf);
 			this.detachedLeaf = null;

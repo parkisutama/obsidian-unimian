@@ -22,7 +22,7 @@ export interface LinkEditOptions {
 	storage: DependencyStorage;
 	/** Must resolve relative to the successor note. */
 	resolve: LinkResolver;
-	formatLink(targetPath: string): string;
+	formatLink: (targetPath: string) => string;
 }
 
 function assertReadable(stored: unknown): void {

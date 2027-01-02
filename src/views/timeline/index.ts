@@ -3,7 +3,7 @@
 
 import type { BasesAllOptions, BasesViewRegistration, QueryController } from "obsidian";
 import type UnimianPlugin from "../../main";
-import { BASES_TIMELINE_VIEW_ID, BasesTimelineView } from "./BasesTimelineView";
+import { BasesTimelineView } from "./BasesTimelineView";
 
 export { BASES_TIMELINE_VIEW_ID, BasesTimelineView } from "./BasesTimelineView";
 

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Parkis Utama
 
 import { type App, type Component, Keymap } from "obsidian";
+import { eventElement } from "../../platform/dom/ownerWindow";
 import type { ViewRuntime } from "../../platform/dom/ViewRuntime";
 import { openPath, triggerHoverPreview } from "../../platform/navigation/NavigationService";
 import { showOpenFileMenu } from "../../utils/openFile";
@@ -31,9 +32,8 @@ export const PREVIEWING_CLASS = "unimian-gantt-previewing";
 export function installGanttNavigation(options: GanttNavigationOptions): void {
 	const { app, root, runtime } = options;
 
-	const resolve = (target: EventTarget | null): { path: string; el: HTMLElement } | null => {
-		if (!(target instanceof HTMLElement)) return null;
-		const el = target.closest<HTMLElement>(
+	const resolve = (event: Event): { path: string; el: HTMLElement } | null => {
+		const el = eventElement(event)?.closest<HTMLElement>(
 			"[data-note-path], .gantt-task-bar[data-task-id], .gantt-grid-row[data-row-id]",
 		);
 		if (!el || !root.contains(el)) return null;
@@ -42,16 +42,16 @@ export function installGanttNavigation(options: GanttNavigationOptions): void {
 	};
 
 	runtime.addEventListener(root, "contextmenu", (event) => {
-		const hit = resolve(event.target);
+		const hit = resolve(event);
 		if (hit && event instanceof MouseEvent) showOpenFileMenu(app, hit.path, event);
 	});
 
 	runtime.addEventListener(root, "mouseover", (event) => {
 		if (!(event instanceof MouseEvent)) return;
-		const hit = resolve(event.target);
+		const hit = resolve(event);
 		if (!hit) return;
 		// Moving between children of one bar or row is not a new hover.
-		if (event.relatedTarget instanceof Node && hit.el.contains(event.relatedTarget)) return;
+		if (hit.el.contains(event.relatedTarget as Node | null)) return;
 		triggerHoverPreview({
 			app,
 			hoverParent: options.hoverParent,
@@ -70,8 +70,8 @@ export function installGanttNavigation(options: GanttNavigationOptions): void {
 		"click",
 		(event) => {
 			if (!(event instanceof MouseEvent) || !Keymap.isModEvent(event)) return;
-			if (event.target instanceof HTMLElement && event.target.closest("[data-note-path]")) return;
-			const hit = resolve(event.target);
+			if (eventElement(event)?.closest("[data-note-path]")) return;
+			const hit = resolve(event);
 			if (!hit) return;
 			event.preventDefault();
 			event.stopPropagation();

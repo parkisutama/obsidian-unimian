@@ -17,6 +17,7 @@ import {
 	type TimelineZoom,
 } from "../../core/temporal/TimelineScale";
 import { resolveColor, toCssVariables } from "../../platform/colors/ColorResolver";
+import { eventElement } from "../../platform/dom/ownerWindow";
 import {
 	VirtualLinearCollection,
 	type VirtualRowHandle,
@@ -58,7 +59,7 @@ function touchDistance(event: TouchEvent): number {
 }
 
 export interface TimelineRendererActions {
-	colorFor?(value: string): string | null;
+	colorFor?: (value: string) => string | null;
 	onQuickSchedule?(path: string, startDay: number, endDay: number): void;
 	onRangeChange?(path: string, startDay: number, endDay: number): Promise<boolean> | boolean;
 	onZoomChange?(zoom: TimelineZoom): void;
@@ -213,20 +214,13 @@ export class TimelineRenderer {
 		this.pinchDistance = null;
 	};
 	private readonly handleQuickScheduleClick = (event: MouseEvent): void => {
-		if (
-			this.suppressBarClick &&
-			event.target instanceof Element &&
-			event.target.closest(".unimian-timeline__bar")
-		) {
+		if (this.suppressBarClick && eventElement(event)?.closest(".unimian-timeline__bar")) {
 			event.preventDefault();
 			event.stopPropagation();
 			this.suppressBarClick = false;
 			return;
 		}
-		const ghost =
-			event.target instanceof Element
-				? event.target.closest<HTMLElement>(".unimian-timeline__ghost")
-				: null;
+		const ghost = eventElement(event)?.closest<HTMLElement>(".unimian-timeline__ghost");
 		const path = ghost?.dataset.notePath;
 		if (!path || !this.quickScheduleGhost) return;
 		event.preventDefault();
@@ -480,7 +474,7 @@ export class TimelineRenderer {
 
 	private startDrag(event: PointerEvent): void {
 		if (event.button !== 0 || !this.currentLayout) return;
-		const target = event.target instanceof Element ? event.target : null;
+		const target = eventElement(event);
 		const barEl = target?.closest<HTMLElement>(".unimian-timeline__bar");
 		const path = barEl?.dataset.notePath;
 		const layout = path ? this.bars.get(path) : null;
@@ -608,10 +602,9 @@ export class TimelineRenderer {
 
 	private previewQuickSchedule(event: PointerEvent): void {
 		if (!this.currentLayout || !this.activeZoom) return;
-		const row =
-			event.target instanceof Element
-				? event.target.closest<HTMLElement>(".unimian-timeline__row--unscheduled[data-note-path]")
-				: null;
+		const row = eventElement(event)?.closest<HTMLElement>(
+			".unimian-timeline__row--unscheduled[data-note-path]",
+		);
 		const path = row?.dataset.notePath;
 		if (!row || !path) {
 			this.clearQuickSchedule();

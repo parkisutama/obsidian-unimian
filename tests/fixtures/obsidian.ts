@@ -20,8 +20,19 @@ function createChild<K extends keyof HTMLElementTagNameMap>(
 	return el;
 }
 
-/** Install Obsidian's HTMLElement helpers. Call once per DOM environment. */
+/** Install Obsidian's DOM helpers and window globals. Call once per DOM environment. */
 export function installDomHelpers(): void {
+	const instanceOf = function (this: object, type: new () => unknown) {
+		return this instanceof type;
+	};
+	Object.assign(Node.prototype, { instanceOf });
+	Object.assign(UIEvent.prototype, { instanceOf });
+	Object.assign(globalThis, {
+		activeWindow: window,
+		createEl: (tag: string) => document.createElement(tag),
+		createDiv: () => document.createElement("div"),
+		createSpan: () => document.createElement("span"),
+	});
 	// Obsidian's globals are typed by the obsidian package; the test double only needs to exist.
 	const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
 	proto.empty = function (this: HTMLElement) {

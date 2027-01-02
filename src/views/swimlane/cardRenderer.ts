@@ -36,7 +36,7 @@ export class CardRenderer {
 	constructor(private readonly host: CardHost) {}
 
 	buildCard(entry: EntrySnapshot): HTMLElement {
-		const card = document.createElement("div");
+		const card = createDiv();
 		card.className = "planner-kanban-card";
 		card.setAttribute("data-path", entry.path);
 		card.setAttribute("draggable", "true");

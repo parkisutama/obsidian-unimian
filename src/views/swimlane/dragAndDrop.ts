@@ -421,7 +421,7 @@ export class DragController {
 
 	private cancelSwimlaneTouchHold(grabHandle: HTMLElement): void {
 		if (this.touchSwimlaneHoldTimer) {
-			clearTimeout(this.touchSwimlaneHoldTimer);
+			window.clearTimeout(this.touchSwimlaneHoldTimer);
 			this.touchSwimlaneHoldTimer = null;
 		}
 		grabHandle.classList.remove("planner-kanban-grab--hold-ready");
@@ -675,7 +675,7 @@ export class DragController {
 
 	private cancelTouchHold(): void {
 		if (this.touchHoldTimer) {
-			clearTimeout(this.touchHoldTimer);
+			window.clearTimeout(this.touchHoldTimer);
 			this.touchHoldTimer = null;
 		}
 		if (this.touchHoldCard) {
@@ -791,7 +791,7 @@ export class DragController {
 
 	private startAutoScroll(scrollX: number, scrollY: number): void {
 		if (this.scrollInterval) {
-			clearInterval(this.scrollInterval);
+			window.clearInterval(this.scrollInterval);
 		}
 
 		this.scrollInterval = window.setInterval(() => {
@@ -812,7 +812,7 @@ export class DragController {
 
 	private stopAutoScroll(): void {
 		if (this.scrollInterval) {
-			clearInterval(this.scrollInterval);
+			window.clearInterval(this.scrollInterval);
 			this.scrollInterval = null;
 		}
 	}

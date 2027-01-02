@@ -65,7 +65,7 @@ export interface GanttWriteBackOptions {
 	renderTasks?(tasks: Task[]): void;
 	/** Holds Bases re-renders while writes are in flight (see EchoGate). */
 	gate?: { begin(): void; end(): void };
-	confirmShift?(plan: ShiftPlan, noteCount: number): Promise<"all" | "direct" | "cancel">;
+	confirmShift?: (plan: ShiftPlan, noteCount: number) => Promise<"all" | "direct" | "cancel">;
 	readStored?(ids: readonly string[]): ReadonlyMap<string, StoredPlan>;
 	shiftContext?(): {
 		facts: ReadonlyMap<string, TaskFacts>;

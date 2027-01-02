@@ -140,7 +140,7 @@ class MapView extends BasesView {
 		const lib = await import("leaflet");
 		if (this.runtime.isDisposed) return;
 		this.lib = lib;
-		const popout = this.runtime.doc !== globalThis.document;
+		const popout = this.runtime.doc !== window.document;
 		const map = lib
 			.map(this.canvas, {
 				zoomAnimation: false,

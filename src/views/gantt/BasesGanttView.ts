@@ -6,7 +6,6 @@ import type {
 	GanttProps,
 	GanttTaskDraft,
 	Task,
-	TaskDependency,
 } from "@jaeungkim/gantt-chart";
 import { BasesView, Notice, type QueryController, TFile } from "obsidian";
 import type { NormalizedValue } from "../../core/entries/NormalizedValue";

@@ -4,7 +4,7 @@
 import type { BasesViewRegistration, QueryController } from "obsidian";
 import type UnimianPlugin from "../../main";
 import type { GrantedMutations } from "../../platform/mutations/grants";
-import { BASES_GANTT_VIEW_ID, BasesGanttView } from "./BasesGanttView";
+import { BasesGanttView } from "./BasesGanttView";
 import { getGanttViewOptions } from "./options";
 
 export { BASES_GANTT_VIEW_ID, BasesGanttView } from "./BasesGanttView";

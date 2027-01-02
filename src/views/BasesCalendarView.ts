@@ -659,7 +659,7 @@ export class BasesCalendarView extends BasesView {
 	private async handleEventClick(info: EventClickInfo): Promise<void> {
 		const path = this.getEventPath(info.event.extendedProps);
 		if (!path) return;
-		const jsEvent = info.jsEvent instanceof MouseEvent ? info.jsEvent : null;
+		const jsEvent = info.jsEvent.instanceOf(MouseEvent) ? info.jsEvent : null;
 		activateEntry({
 			app: this.app,
 			settings: this.plugin.settings,

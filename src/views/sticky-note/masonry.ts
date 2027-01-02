@@ -47,8 +47,8 @@ export function layoutMasonrySection(
 	targetCardWidth: number = DEFAULT_TARGET_CARD_WIDTH,
 	gap = MASONRY_GAP,
 ): void {
-	const cards = Array.from(section.children).filter(
-		(el): el is HTMLElement => el instanceof HTMLElement,
+	const cards = Array.from(section.children).filter((el): el is HTMLElement =>
+		el.instanceOf(HTMLElement),
 	);
 	if (cards.length === 0) {
 		section.style.removeProperty("height");

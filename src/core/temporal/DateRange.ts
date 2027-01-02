@@ -4,7 +4,6 @@
 import {
 	compareTemporalValues,
 	type DateOnlyValue,
-	type DateTimeValue,
 	dateOnlyFromDayIndex,
 	type OngoingValue,
 	type TemporalValue,
@@ -73,12 +72,10 @@ export function normalizeDateRange(
 
 export function rangeDurationMs(range: NormalizedDateRange): number {
 	const start =
-		range.start.kind === "date"
-			? range.start.dayIndex * 86_400_000
-			: (range.start as DateTimeValue).epochMs;
+		range.start.kind === "date" ? range.start.dayIndex * 86_400_000 : range.start.epochMs;
 	const end =
 		range.endInclusive.kind === "date"
 			? (range.endExclusive?.dayIndex ?? range.endInclusive.dayIndex) * 86_400_000
-			: (range.endInclusive as DateTimeValue).epochMs;
+			: range.endInclusive.epochMs;
 	return Math.max(0, end - start);
 }
