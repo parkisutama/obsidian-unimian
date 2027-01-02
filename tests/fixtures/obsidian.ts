@@ -50,6 +50,12 @@ export function installDomHelpers(): void {
 	) {
 		return createChild(this, tag, options);
 	};
+	proto.hide = function (this: HTMLElement) {
+		this.style.display = "none";
+	};
+	proto.toggle = function (this: HTMLElement, show: boolean) {
+		this.style.display = show ? "" : "none";
+	};
 	proto.setCssProps = function (this: HTMLElement, props: Record<string, string>) {
 		for (const [name, value] of Object.entries(props)) {
 			this.style.setProperty(name, value);
@@ -97,6 +103,24 @@ export class TFile extends TAbstractFile {
 		this.basename = path.replace(/\.md$/, "").split("/").pop() ?? path;
 	}
 }
+
+/** Tracks loaded instances so tests can find leaks. */
+export class Component {
+	static readonly loaded = new Set<Component>();
+	load(): void {
+		Component.loaded.add(this);
+	}
+	unload(): void {
+		Component.loaded.delete(this);
+	}
+}
+
+/** Writes the Markdown source as text. Tests spy on it to delay or fail a render. */
+export const MarkdownRenderer = {
+	async render(_app: unknown, markdown: string, el: HTMLElement): Promise<void> {
+		el.textContent = markdown;
+	},
+};
 
 export class WorkspaceLeaf {
 	containerEl = document.createElement("div");
