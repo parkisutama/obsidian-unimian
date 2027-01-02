@@ -12,7 +12,7 @@
 
 ## Status
 
-Updated 2027-01-02T07:06+07:00.
+Updated 2027-01-02T07:40+07:00.
 
 - **Gate:** G2
 - **Decision:** approved
@@ -23,15 +23,33 @@ Updated 2027-01-02T07:06+07:00.
 
 | Task | State | Evidence or blocker |
 | --- | --- | --- |
-| 1 Baseline on `main` | running | Plan migration committed with this file |
-| 2 Drag cancellation | implemented, awaiting review | `f4e472c` on `fix/swimlane-drag-and-drop`. `pnpm run verify` passes with 1,236 tests |
-| 3 Card drops | pending | Decisions approved |
-| 4 Sticky Note rendering | implemented, not committed | Worktree on `fix/sticky-note-rendering` over `1504753`. `pnpm run verify` passes with 1,237 tests |
-| 5 Value conversion | pending | |
-| 6 Popout | pending | Waits for native check A5 on the current build |
-| 7 to 9 | pending | Follow tasks 2 to 6 |
+| 1 Baseline on `main` | done | #44, `27c4b5f`. Dependabot #43 closed |
+| 2 Drag cancellation, 3 Card drops | done | #45, `5d0eaa3`. 1,256 tests |
+| 4 Sticky Note rendering | done | #47, `a6bf853`. 1,266 tests |
+| 5 Value conversion | done | #48, `9be6e2f` |
+| 6 Popout, 7 Lint | done | #49, `66ed050`. 1,275 tests, 1 ESLint warning |
+| 8 Records | done | The pull request that carries this line |
+| 9 Native acceptance | open | Agent trials are below. The maintainer's acceptance is pending |
 
-The task worktree is `.worktrees/unimian-q3a` under the Univeritas root. It was created from `1504753`, before this plan was committed. Rebase its branches on `main` after Task 1.
+`Verify`, `Test (Windows)` and `Commit messages` passed on every pull request above.
+Tasks 6 and 7 shared one pull request because H1 did not reproduce, which left only cleanup. Steps 1 and 2 of task 6 were therefore skipped.
+No independent reviewer checked the pull requests.
+
+### Agent trials in Univault
+
+Run on 2027-01-02 with Obsidian 1.16.3 on Linux desktop, in a temporary folder that was removed afterwards. Scripted events stood in for a real pointer, so these trials do not replace the maintainer's acceptance.
+
+| Check | Result | Not checked |
+| --- | --- | --- |
+| A1 | A cancelled card drag, by touch and by mouse, wrote nothing and left no markers | Column and swimlane drags, a real Escape key, leaving the window |
+| A2 | "None" emptied the property. An ambiguous folder was refused with the notice. A move also updated the swimlane property. A card stayed put when its own folder shared the name | Dropping on "Root" and on a deleted folder |
+| A3 | Only the second note changed. H3 did not reproduce | |
+| A4 | Six rapid creations, deletions, an empty filter and a plugin reload each left one card per note | Pinning during loading, fast scrolling in a large Base |
+| A5 | Sticky Note laid out. Hover and right-click worked on Timeline bars and Gantt rows, before and after #49 | Clicks |
+| A6 | The empty grid had no height | Timeline scrolling, Sticky Note resizing |
+| A7 | All views except Map rendered the test notes without errors. Map opened, but the notes had no coordinates | U1 to U12 |
+
+Mobile, Obsidian 1.14.4 and native Windows were not checked.
 
 ## Baseline
 
@@ -68,9 +86,9 @@ Each row was reproduced with a temporary failing test, since removed. The full p
 
 | ID | Suspicion | Handling |
 | --- | --- | --- |
-| H1 | `instanceof` checks fail for elements of a popout window. Sticky Note would not lay out. Timeline and Gantt clicks would do nothing. happy-dom does not reproduce it. | Task 6, native check |
-| H2 | `normalizePath("")` may return `/`, which the vault guard rejects. Dropping on "Root" would then fail. | Guard in task 3, native check |
-| H3 | If a re-render removes the dragged card, `dragend` may not fire. A later drop could then move the old card. | Native check, then a separate fix if it reproduces |
+| H1 | `instanceof` checks fail for elements of a popout window. Sticky Note would not lay out. Timeline and Gantt clicks would do nothing. happy-dom does not reproduce it. | Not a defect on 1.16.3. Popout constructors differ, but `instanceof` still returns true for elements and events |
+| H2 | `normalizePath("")` may return `/`, which the vault guard rejects. Dropping on "Root" would then fail. | Fixed in task 3 by not normalizing an empty path. Native check open |
+| H3 | If a re-render removes the dragged card, `dragend` may not fire. A later drop could then move the old card. | Did not reproduce on 1.16.3 |
 
 ### Full-preset errors that are not defects
 
@@ -80,6 +98,7 @@ Each row was reproduced with a temporary failing test, since removed. The full p
 | `no-base-to-string` at `writeBack.ts:1022`, `:1039` | `buildGanttMutationPlan` only stores strings under the date keys. | Keep. Record the rationale |
 | `prefer-promise-reject-errors` at `writeBack.ts:828` | The only caller catches any reason and cancels the shift. | Keep. Record the rationale |
 | `no-unsafe-assignment` at `scheduleTracks.ts:100`, `writeBack.ts:296`, `no-unsafe-argument` at `chartHost.ts:81` | `Object.create(null)`, a link target and React types that the build aliases to Preact. All are typed at the boundary. | Keep. Record the rationale |
+| `no-base-to-string` at `valueText.ts:44` | `unsupportedText()` rejects the default object text and catches a throwing `toString`. | Keep. Record the rationale |
 | 4 `no-unnecessary-type-assertion`, 10 unused imports, 1 deprecated call | No behavior impact. | Remove, task 7 |
 
 ### Roadmap items by status
@@ -133,11 +152,11 @@ The maintainer approved all three recommendations on 2027-01-02.
 
 **Files:** the two commits already on `chore/univeritas-standard`, plus the uncommitted move of 18 plans to `docs/specs/<slug>/plan.md`, the shared `AGENTS.md` sections and this plan.
 
-- [ ] **Step 1:** With the maintainer's approval, commit the documentation move and this plan. A comparison on 2027-01-02 found no lost content: each moved plan differs from its original by three lines or fewer.
-- [ ] **Step 2:** With the maintainer's approval, push the branch and open `chore: adopt Univeritas tooling and quality gates`.
-- [ ] **Step 3:** Require `Verify`, `Test (Windows)` and `Commit messages` to pass. `Verify` confirms the coverage floors on hosted CI (COV-02).
-- [ ] **Step 4:** The maintainer reviews and squash-merges. Rebase the fix branches on `main`.
-- [ ] **Step 5:** With the maintainer's approval, close Dependabot #43. Its typescript-eslint update is included, and rumdl 0.4 needs a Univeritas decision.
+- [x] **Step 1:** With the maintainer's approval, commit the documentation move and this plan. A comparison on 2027-01-02 found no lost content: each moved plan differs from its original by three lines or fewer.
+- [x] **Step 2:** With the maintainer's approval, push the branch and open `chore: adopt Univeritas tooling and quality gates`.
+- [x] **Step 3:** Require `Verify`, `Test (Windows)` and `Commit messages` to pass. `Verify` confirms the coverage floors on hosted CI (COV-02).
+- [x] **Step 4:** The maintainer reviews and squash-merges. Rebase the fix branches on `main`.
+- [x] **Step 5:** With the maintainer's approval, close Dependabot #43. Its typescript-eslint update is included, and rumdl 0.4 needs a Univeritas decision.
 
 **Accept when:** the three checks are green on the merge commit and the next scheduled `audit.yml` run passes.
 
@@ -226,7 +245,7 @@ export function resolveDropFolder(
 ): DropFolder;
 ```
 
-- [ ] **Step 1: Write the failing resolver tests.**
+- [x] **Step 1: Write the failing resolver tests.**
 
 ```ts
 expect(resolveDropFolder(["A/Done", "B/Done"], "B/Done", "Done")).toEqual({ kind: "stay" });
@@ -237,7 +256,7 @@ expect(resolveDropFolder([], "Inbox", "Root")).toEqual({ kind: "move", path: "" 
 expect(resolveDropFolder([], "/", "Root")).toEqual({ kind: "stay" });
 ```
 
-- [ ] **Step 2: Write the failing view tests** through `handleCardDrop`, with exact notices.
+- [x] **Step 2: Write the failing view tests** through `handleCardDrop`, with exact notices.
 
 | Test | Expect |
 | --- | --- |
@@ -250,11 +269,11 @@ expect(resolveDropFolder([], "/", "Root")).toEqual({ kind: "stay" });
 | Property write fails, no move involved | Notice `Could not update "Build". Check the console for details.` |
 | Same folder, other swimlane | No move. One property write |
 
-- [ ] **Step 3:** Run both test files. Expect failures.
-- [ ] **Step 4: Implement.** Resolve the folder before any write. Call `normalizePath` only for a non-empty path, so "Root" stays `""` (H2). Take the current folder from the dragged note's parent.
-- [ ] **Step 5:** Run both test files and `tests/mutation-capability.test.ts`. Expect all to pass.
-- [ ] **Step 6:** Document in `README.md` the "None" and same-name folder behavior.
-- [ ] **Step 7:** Commit `fix(swimlane): keep notes safe when a card drop fails`.
+- [x] **Step 3:** Run both test files. Expect failures.
+- [x] **Step 4: Implement.** Resolve the folder before any write. Call `normalizePath` only for a non-empty path, so "Root" stays `""` (H2). Take the current folder from the dragged note's parent.
+- [x] **Step 5:** Run both test files and `tests/mutation-capability.test.ts`. Expect all to pass.
+- [x] **Step 6:** Document in `README.md` the "None" and same-name folder behavior.
+- [x] **Step 7:** Commit `fix(swimlane): keep notes safe when a card drop fails`.
 
 **Accept when:** every failure path leaves the note's content and location as the notice describes.
 
@@ -303,7 +322,7 @@ it("unloads every component when closed during a render", async () => {
 - [x] **Step 3:** Run `tests/sticky-note-view.test.ts`. Expect the three tests in step 1 to fail.
 - [x] **Step 4: Implement.** `enqueue` chains on the previous work, logs a rejection and continues. Merge waiting full renders into one. After each awaited `renderCard`, check `runtime.isDisposed`. If it is set, unload the new component, remove its element and stop. Remove the empty message at the start of every render.
 - [x] **Step 5:** Run the new file and the other `tests/sticky-note-*.test.ts` files. Expect all to pass.
-- [ ] **Step 6:** Commit `fix(sticky-note): render updates one at a time`.
+- [x] **Step 6:** Commit `fix(sticky-note): render updates one at a time`.
 
 **Accept when:** the three defects are covered and line coverage of `BasesStickyNoteView.ts` rises from 2% to at least 60%.
 
@@ -321,7 +340,7 @@ Branch `fix/value-conversion`.
 
 - Produces in `valueText.ts`: `export function unsupportedText(raw: unknown): string | null`. It returns `null` for a nullish value, a throwing `toString`, or a result that starts with `[object `.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 const broken = { toString() { throw new Error("boom"); } };
@@ -333,10 +352,10 @@ expect(normalizedValueToPlain({ kind: "unsupported", raw: broken })).toBeUndefin
 
 In `tests/note-template.test.ts`, mock `parseYaml` to return `["a", "b"]` and expect a new note to get only the context properties, with no `0` or `1`.
 
-- [ ] **Step 2:** Run both files. Expect failures.
-- [ ] **Step 3: Implement.** Use `unsupportedText` in both value functions. In `parseTemplate`, type the result as `unknown` and accept only a non-array object.
-- [ ] **Step 4:** Run both files plus `tests/timeline-model.test.ts`. Expect all to pass.
-- [ ] **Step 5:** Commit `fix: tolerate unreadable values and list frontmatter`.
+- [x] **Step 2:** Run both files. Expect failures.
+- [x] **Step 3: Implement.** Use `unsupportedText` in both value functions. In `parseTemplate`, type the result as `unknown` and accept only a non-array object.
+- [x] **Step 4:** Run both files plus `tests/timeline-model.test.ts`. Expect all to pass.
+- [x] **Step 5:** Commit `fix: tolerate unreadable values and list frontmatter`.
 
 **Accept when:** one unreadable property never stops a view from rendering.
 
@@ -363,10 +382,10 @@ it("lays out cards that belong to another window", () => {
 ```
 
 - [ ] **Step 2:** Run it. Expect a failure.
-- [ ] **Step 3: Implement.** Use Obsidian's `instanceOf`. Use the owning document from `ownerDocument()` instead of the global one where an element is available. Clear timers on the window that created them.
-- [ ] **Step 4:** Declare the callbacks as function properties, for example `onToday: () => void`. This is a type change only.
-- [ ] **Step 5:** Run `pnpm run check`, then the full-preset script from the roadmap's lint evidence section. Expect 0 `unbound-method` reports and 33 or fewer shared warnings.
-- [ ] **Step 6:** Commit `fix: handle events and layout in popout windows`.
+- [x] **Step 3: Implement.** Use Obsidian's `instanceOf`. Use the owning document from `ownerDocument()` instead of the global one where an element is available. Clear timers on the window that created them.
+- [x] **Step 4:** Declare the callbacks as function properties, for example `onToday: () => void`. This is a type change only.
+- [x] **Step 5:** Run `pnpm run check`, then the full-preset script from the roadmap's lint evidence section. Expect 0 `unbound-method` reports and 33 or fewer shared warnings.
+- [x] **Step 6:** Commit `fix: handle events and layout in popout windows`.
 
 **Accept when:** the test passes and the maintainer confirms native check A5.
 
@@ -376,12 +395,12 @@ Branch `chore/lint-cleanup`. Start after tasks 2 to 6 to avoid conflicts.
 
 **Files:** files named by `prefer-create-el` (31), `no-global-this` (1), `no-unused-vars` (10), `no-unnecessary-type-assertion` (4), `no-deprecated` (1).
 
-- [ ] **Step 1:** Save the ESLint and full-preset output as the "before" report.
-- [ ] **Step 2:** Replace `document.createElement` with `createEl` or `createDiv` in the Swimlane renderers. Keep element order and classes. The characterization tests in `tests/swimlane-view.test.ts` must pass unchanged.
-- [ ] **Step 3:** Remove the unused imports and assertions, and the `setDynamicTooltip()` call. Obsidian now always shows the value.
-- [ ] **Step 4:** Leave `settings-tab/prefer-setting-definitions`. It needs a settings redesign, so record it for D2.
-- [ ] **Step 5:** Run `pnpm run verify`. Expect exactly 1 ESLint warning.
-- [ ] **Step 6:** Commit `chore: remove lint warnings in views`.
+- [x] **Step 1:** Save the ESLint and full-preset output as the "before" report.
+- [x] **Step 2:** Replace `document.createElement` with `createEl` or `createDiv` in the Swimlane renderers. Keep element order and classes. The characterization tests in `tests/swimlane-view.test.ts` must pass unchanged.
+- [x] **Step 3:** Remove the unused imports and assertions, and the `setDynamicTooltip()` call. Obsidian now always shows the value.
+- [x] **Step 4:** Leave `settings-tab/prefer-setting-definitions`. It needs a settings redesign, so record it for D2.
+- [x] **Step 5:** Run `pnpm run verify`. Expect exactly 1 ESLint warning.
+- [x] **Step 6:** Commit `chore: remove lint warnings in views`.
 
 **Accept when:** every remaining full-preset report appears in the "not defects" table. Leave the 601 `noNonNullAssertion` warnings to the rule triage in Q2.
 
@@ -391,11 +410,11 @@ Branch `docs/q3a-evidence`.
 
 **Files:** `docs/handoff/current.md`, `tasks/todo.md`, `vitest.config.mts`.
 
-- [ ] **Step 1:** Raise each coverage floor to the integer part of the hosted CI result.
-- [ ] **Step 2:** Reconcile `tasks/todo.md`. T09 and T10 look finished since #36, so tick them only with their evidence. T11a to T11c and T12 stay open.
-- [ ] **Step 3:** Record the tested SHA, commands, results and next owner in the handoff.
-- [ ] **Step 4:** Propose roadmap edits in Univeritas: Q3a evidence, VER-13, TMP-01 and VER-24. The maintainer decides.
-- [ ] **Step 5:** Commit `docs: record Q3a evidence`.
+- [x] **Step 1:** Raise each coverage floor to the integer part of the hosted CI result.
+- [x] **Step 2:** Reconcile `tasks/todo.md`. T09 and T10 look finished since #36, so tick them only with their evidence. T11a to T11c and T12 stay open.
+- [x] **Step 3:** Record the tested SHA, commands, results and next owner in the handoff.
+- [x] **Step 4:** Propose roadmap edits in Univeritas: Q3a evidence, VER-13, TMP-01 and VER-24. The maintainer decides.
+- [x] **Step 5:** Commit `docs: record Q3a evidence`.
 
 ### Task 9: Native acceptance
 

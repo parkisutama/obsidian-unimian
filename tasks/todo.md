@@ -94,7 +94,7 @@ Verification: typecheck, both lint paths, license/manifest validation, tests/cov
 
 ## T09: calendar/temporal (S)
 
-- [ ] Update FullCalendar and temporal-polyfill to compatible refreshed stable versions, separated from chart/Preact.
+- [x] Update FullCalendar and temporal-polyfill to compatible refreshed stable versions. Done in `957b701` (#36), together with Preact because FullCalendar 7.2 needs Preact 11.
 - [ ] Existing date-only/inclusive-end and date-time behavior passes; native desktop/mobile calendar smoke check recorded separately.
 
 Files: package manifest, lockfile; relevant calendar tests/source only for a demonstrated API change, split if needed. Dependency: T08c.
@@ -102,12 +102,12 @@ Verification: calendar and temporal tests, production build, maintainer native c
 
 ## Checkpoint C
 
-- [ ] `pnpm run verify` passes after T08-T09; documented TypeScript exception remains visible and all other holds have concrete reasons.
+- [x] `pnpm run verify` passes after T08-T09 (1,275 tests at `66ed050`); documented TypeScript exception remains visible and all other holds have concrete reasons.
 
 ## T10a-b: Gantt and Preact (two M slices)
 
-- [ ] T10a: update chart alone, localize scale callback and virtualization failures, and fix the narrow responsible adapter without weakening tests.
-- [ ] T10b: update Preact separately; assess the render-to-string peer against actual bundle requirements, retain no-React aliases and architectural checks.
+- [x] T10a (`957b701`, #36; the chart is pinned to a fork commit): update chart alone, localize scale callback and virtualization failures, and fix the narrow responsible adapter without weakening tests.
+- [x] T10b (`957b701`, #36, with T09 instead of separately): update Preact; assess the render-to-string peer against actual bundle requirements, retain no-React aliases and architectural checks.
 - [ ] Whole-array diff, ordered writes, echo gate, scoped grants, dates, and theme/resize behavior remain intact in each slice.
 
 Likely files per slice: manifest, lockfile, the responsible chart adapter or runtime alias, and targeted tests (maximum five hand-edited files; split if exceeded). Dependency: T09; T10b follows T10a.

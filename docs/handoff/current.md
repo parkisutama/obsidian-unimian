@@ -1,18 +1,17 @@
 # Current handoff
 
-## 2027-01-02 — Q3a tasks 2 and 4 implemented
+## 2027-01-02 — Q3a remediation on `main`
 
-Ubuntu, Node 24.24.0, pnpm 12.10.1. Work runs in the worktree `.worktrees/unimian-q3a` under the Univeritas root, based on `1504753`.
-See the [quality roadmap plan](../specs/quality-roadmap/plan.md) for task status.
+Ubuntu, Node 24.24.0, pnpm 12.10.1. The tested code is `66ed050`.
+See the [quality roadmap plan](../specs/quality-roadmap/plan.md) for task status, native results and what was not checked.
 
-- Task 2 (D1 to D3) is committed locally as `f4e472c` on `fix/swimlane-drag-and-drop`. `pnpm run verify` passed at that commit: 1,236 tests, 24 conformance checks, 54 ESLint warnings.
-- Task 4 (S1 to S3) is uncommitted on `fix/sticky-note-rendering`. `pnpm run verify` passed on that working tree: 1,237 tests, 24 conformance checks, 54 ESLint warnings. Rerun it after the commit.
-- `pnpm peers check`, `pnpm audit --audit-level high` and REUSE 3.3 passed in the worktree.
-- This checkout still holds the uncommitted plan migration from the Univeritas documentation session. It was compared with the originals and left unchanged, apart from this entry and the plan status.
-- Not run: hosted CI, Windows and native Obsidian checks. No push, deployment or release.
-- Blocked: G2 for the plan, commit permission for the remaining work, and the three card drop decisions in the plan.
+- Merged: #44 (baseline), #45 (Swimlane), #47 (Sticky Note), #48 (values and templates) and #49 (lint cleanup).
+- `pnpm run verify` passed on the #49 tree: 1,275 tests, 24 conformance checks, 1 ESLint warning. Coverage is 85.2 / 78.68 / 84.89 / 87. Hosted Linux and Windows checks passed on every pull request.
+- The build of #49 is installed in Univault, the maintainer's test vault.
+- The full-suite run failed twice with timeouts in timing tests while the computer was busy (`performance.test.ts` PERF-003, and earlier `gantt-scale`). Each passed on a rerun.
+- Open: native acceptance by the maintainer (task 9), and the settings redesign behind `prefer-setting-definitions` (D2).
 
-Next owner: maintainer for the decisions, then the Ubuntu agent for Task 1 and Task 3.
+Next owner: maintainer for A1 to A7 and for the Release PR #46.
 
 ## 2027-01-02 — Univeritas tooling candidate
 
