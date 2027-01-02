@@ -52,7 +52,9 @@ whole project is then governed by GPL v3. The original MIT copyright notice is p
   glance. See the [Calendar View documentation](https://github.com/parkisutama/obsidian-univeritas/blob/main/docs/unimian/calendar-view.md).
 - **Swimlane view** — Drag-and-drop board with columns and optional swimlane rows. You choose
   the property for columns (and rows); nothing is preselected. Formerly named "Kanban"; renamed
-  because Obsidian now ships a core Kanban view.
+  because Obsidian now ships a core Kanban view. Dropping a card on **None** empties the property.
+  When you group by folder, dropping a card moves the note. Groups show only the folder name, so
+  Unimian refuses the move when several folders share that name.
 - **Gantt view** — Phase-aware schedule built on
   [@jaeungkim/gantt-chart](https://github.com/jaeungkim/gantt-chart). Parent notes and native Bases
   grouping become phases. Map up to four dependency types and edit their links on the chart.

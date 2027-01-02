@@ -10,7 +10,6 @@ import {
 	type BasesViewConfig,
 	type BasesViewRegistration,
 	Notice,
-	normalizePath,
 	type QueryController,
 	setIcon,
 	TFolder,
@@ -47,6 +46,7 @@ import { showOpenFileMenu } from "../utils/openFile";
 import { BoardRenderer } from "./swimlane/boardRenderer";
 import { CardRenderer } from "./swimlane/cardRenderer";
 import { DragController } from "./swimlane/dragAndDrop";
+import { resolveDropFolder } from "./swimlane/dropFolder";
 import { KeyboardNavigator } from "./swimlane/keyboardNavigation";
 import { createSwimlaneOptions } from "./swimlane/options";
 import {
@@ -711,65 +711,71 @@ export class BasesSwimlaneView extends BasesView {
 		newGroupValue: string,
 		newSwimlaneValue?: string,
 	): Promise<void> {
-		try {
-			const groupByField = this.getGroupBy();
-			const swimlaneBy = this.getSwimlaneBy();
+		const groupByField = this.getGroupBy();
+		const swimlaneBy = this.getSwimlaneBy();
+		const title = filePath.split("/").pop()?.replace(/\.md$/, "") ?? filePath;
+		const isFolderGroupBy = this.isFolderProperty(groupByField);
 
-			// Check if we need to handle folder moves
-			const isFolderGroupBy = this.isFolderProperty(groupByField);
-			const isFolderSwimlane = swimlaneBy ? this.isFolderProperty(swimlaneBy) : false;
+		// The column decides the folder when both the column and the swimlane are folders
+		let folderName: string | undefined;
+		if (isFolderGroupBy) folderName = newGroupValue;
+		else if (swimlaneBy && this.isFolderProperty(swimlaneBy)) folderName = newSwimlaneValue;
 
-			// Determine target folder from either groupBy or swimlane (folder takes priority)
-			let targetFolder: string | null = null;
-			if (isFolderGroupBy && newGroupValue && newGroupValue !== "None") {
-				targetFolder = this.findFolderPath(newGroupValue);
-			} else if (isFolderSwimlane && newSwimlaneValue && newSwimlaneValue !== "None") {
-				targetFolder = this.findFolderPath(newSwimlaneValue);
-			}
-
-			// Move file if folder changed
-			let newFilePath = filePath;
-			if (targetFolder !== null) {
-				const moveResult = await this.mutations.moveToFolder(filePath, normalizePath(targetFolder));
-				if (!moveResult.ok) throw new Error(moveResult.message);
-				newFilePath = moveResult.path;
-			}
-
-			// Now update frontmatter for non-folder and non-formula properties
-			// Formula properties are computed by Bases and should never be written to frontmatter
-			const isFormulaGroup = groupByField.startsWith("formula.");
-			const isFormulaSwimlane = swimlaneBy ? swimlaneBy.startsWith("formula.") : false;
-
-			const needsFrontmatterUpdate =
-				(!isFolderGroupBy && !isFormulaGroup && newGroupValue !== undefined) ||
-				(!isFolderSwimlane && !isFormulaSwimlane && swimlaneBy && newSwimlaneValue !== undefined);
-
-			if (needsFrontmatterUpdate) {
-				const values: Record<string, unknown> = {};
-				if (!isFolderGroupBy && !isFormulaGroup) {
-					values[groupByField] = this.convertValueForField(
-						groupByField.replace(/^(note|file|formula)\./, ""),
-						newGroupValue,
-					);
-				}
-				if (
-					!isFolderSwimlane &&
-					!isFormulaSwimlane &&
-					swimlaneBy &&
-					newSwimlaneValue !== undefined
-				) {
-					values[swimlaneBy] = this.convertValueForField(
-						swimlaneBy.replace(/^(note|file|formula)\./, ""),
-						newSwimlaneValue,
-					);
-				}
-				const updateResult = await this.mutations.setProperties(newFilePath, values);
-				if (!updateResult.ok) throw new Error(updateResult.message);
-			}
-		} catch (error) {
-			console.error("Planner: Failed to update card:", error);
-			new Notice("Failed to move card. Check console for details.");
+		const values: Record<string, unknown> = {};
+		if (this.isWritableProperty(groupByField)) {
+			values[groupByField] = this.convertValueForField(groupByField, newGroupValue);
 		}
+		if (swimlaneBy && this.isWritableProperty(swimlaneBy) && newSwimlaneValue !== undefined) {
+			values[swimlaneBy] = this.convertValueForField(swimlaneBy, newSwimlaneValue);
+		}
+
+		let path = filePath;
+		let movedTo: string | null = null;
+		let moving = false;
+		try {
+			if (folderName && folderName !== "None") {
+				const target = resolveDropFolder(
+					this.plugin.app.vault
+						.getAllLoadedFiles()
+						.filter((file) => file instanceof TFolder)
+						.map((folder) => folder.path),
+					filePath.slice(0, Math.max(0, filePath.lastIndexOf("/"))),
+					folderName,
+				);
+				if (target.kind === "missing") {
+					new Notice(`Could not move "${title}": folder "${folderName}" was not found.`);
+					return;
+				}
+				if (target.kind === "ambiguous") {
+					new Notice(`Could not move "${title}": more than one folder is named "${folderName}".`);
+					return;
+				}
+				if (target.kind === "move") {
+					moving = true;
+					const result = await this.mutations.moveToFolder(filePath, target.path);
+					if (!result.ok) throw new Error(result.message);
+					moving = false;
+					path = result.path;
+					movedTo = target.path || "Root";
+				}
+			}
+			if (Object.keys(values).length === 0) return;
+			const result = await this.mutations.setProperties(path, values);
+			if (!result.ok) throw new Error(result.message);
+		} catch (error) {
+			console.error("Unimian: failed to update card:", error);
+			if (movedTo !== null) {
+				new Notice(`"${title}" was moved to "${movedTo}", but its properties were not updated.`);
+			} else {
+				const action = moving ? "move" : "update";
+				new Notice(`Could not ${action} "${title}". Check the console for details.`);
+			}
+		}
+	}
+
+	/** Folders need a file move, and Bases computes formulas, so neither is written as a property. */
+	private isWritableProperty(propId: string): boolean {
+		return !this.isFolderProperty(propId) && !propId.startsWith("formula.");
 	}
 
 	/**
@@ -783,7 +789,10 @@ export class BasesSwimlaneView extends BasesView {
 	/**
 	 * Convert a value for a specific field, handling special cases like tags and multi-value properties
 	 */
-	private convertValueForField(fieldName: string, value: string): string | string[] {
+	private convertValueForField(propId: string, value: string): string | string[] | null {
+		// "None" is the label of the group without a value, not a value itself
+		if (value === "None") return null;
+		const fieldName = propId.replace(/^(note|file|formula)\./, "");
 		// If the value contains a comma, it was joined from an array by valueToString
 		// and should be split back into an array
 		const hasMultipleValues = value.includes(",");
@@ -810,24 +819,6 @@ export class BasesSwimlaneView extends BasesView {
 		}
 
 		return value;
-	}
-
-	/**
-	 * Find the full path to a folder by its name
-	 * Returns the first matching folder path, or null if not found
-	 */
-	private findFolderPath(folderName: string): string | null {
-		if (folderName === "Root" || folderName === "/") {
-			return "";
-		}
-
-		const allFiles = this.plugin.app.vault.getAllLoadedFiles();
-		for (const file of allFiles) {
-			if (file instanceof TFolder && file.name === folderName) {
-				return file.path;
-			}
-		}
-		return null;
 	}
 
 	private handleCardClick(entry: EntrySnapshot, event: MouseEvent): void {

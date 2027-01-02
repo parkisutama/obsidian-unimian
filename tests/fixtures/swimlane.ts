@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS } from "../../src/types/settings";
 import { BasesSwimlaneView } from "../../src/views/BasesSwimlaneView";
 // Import the test double directly so this file type-checks against it; at runtime "obsidian"
 // resolves to the same module through the vitest alias.
-import { TFile } from "./obsidian";
+import { TFile, TFolder } from "./obsidian";
 
 /** A note as Bases exposes it: frontmatter keyed by property name. */
 export interface NoteFixture {
@@ -35,6 +35,8 @@ export interface SwimlaneHarnessOptions {
 	order?: string[];
 	/** Vault paths that exist (e.g. cover images). */
 	existingFiles?: string[];
+	/** Vault folders, used when a card is dropped on a folder group. */
+	folders?: string[];
 }
 
 export interface SwimlaneHarness {
@@ -85,7 +87,7 @@ export async function createSwimlaneHarness(
 			getAbstractFileByPath: (path: string) => (files.has(path) ? new TFile(path) : null),
 			getResourcePath: (file: TFile) => `app://vault/${file.path}`,
 			getFiles: () => [],
-			getAllLoadedFiles: () => [],
+			getAllLoadedFiles: () => (options.folders ?? []).map((path) => new TFolder(path)),
 		},
 		workspace: { trigger: () => {}, openLinkText: async () => {} },
 		fileManager: { processFrontMatter: async () => {} },
