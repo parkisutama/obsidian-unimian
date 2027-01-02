@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.2](https://github.com/parkisutama/obsidian-unimian/compare/0.1.1...0.1.2) (2027-01-02)
+
+
+### Bug fixes
+
+* **sticky-note:** render each card once ([#47](https://github.com/parkisutama/obsidian-unimian/issues/47)) ([a6bf853](https://github.com/parkisutama/obsidian-unimian/commit/a6bf853f841fff661820059fa5d916cc5267fe4f))
+* **sticky-note:** render updates one at a time ([a6bf853](https://github.com/parkisutama/obsidian-unimian/commit/a6bf853f841fff661820059fa5d916cc5267fe4f))
+* **swimlane:** keep notes safe when dragging cards ([#45](https://github.com/parkisutama/obsidian-unimian/issues/45)) ([5d0eaa3](https://github.com/parkisutama/obsidian-unimian/commit/5d0eaa32d1231870c5558e85bd2920db77379851))
+* tolerate unreadable values and list frontmatter ([#48](https://github.com/parkisutama/obsidian-unimian/issues/48)) ([9be6e2f](https://github.com/parkisutama/obsidian-unimian/commit/9be6e2f676feb339b2c0bc989f59fa494b4342e1))
+
 ## [0.1.1](https://github.com/parkisutama/obsidian-unimian/compare/0.1.0...0.1.1) (2027-01-01)
 
 
