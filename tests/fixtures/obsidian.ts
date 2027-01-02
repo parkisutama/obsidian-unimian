@@ -105,7 +105,12 @@ export class WorkspaceLeaf {
 	detach(): void {}
 }
 
-export class TFolder extends TAbstractFile {}
+export class TFolder extends TAbstractFile {
+	constructor(path = "") {
+		super();
+		this.path = path;
+	}
+}
 
 export const notices: string[] = [];
 export class Notice {

@@ -5,6 +5,16 @@
 
 import type { EntrySnapshot } from "../../core/entries/EntrySnapshot";
 
+/** Classes that mark a gesture in progress anywhere on the board. */
+const DRAG_STATE_CLASSES = [
+	"planner-kanban-card--dragging",
+	"planner-kanban-column--dragging",
+	"planner-kanban-column--drop-left",
+	"planner-kanban-column--drop-right",
+	"planner-kanban-swimlane--dragging",
+	"planner-kanban-grab--hold-ready",
+] as const;
+
 /** What the drag-and-drop controller needs from its view. */
 export interface DragHost {
 	readonly containerEl: HTMLElement;
@@ -74,33 +84,22 @@ export class DragController {
 	 * auto-scroll interval survives.
 	 */
 	cancelAll(): void {
-		const doc = this.host.containerEl.ownerDocument;
+		this.cancelTouchHold();
+		this.cleanupCardTouchDrag();
 
-		if (this.touchHoldTimer !== null) {
-			window.clearTimeout(this.touchHoldTimer);
-			this.touchHoldTimer = null;
-		}
 		if (this.touchSwimlaneHoldTimer !== null) {
 			window.clearTimeout(this.touchSwimlaneHoldTimer);
 			this.touchSwimlaneHoldTimer = null;
 		}
-		this.stopAutoScroll();
-		doc.removeEventListener("contextmenu", this.boundContextMenuBlocker, true);
+		this.touchSwimlaneHoldReady = false;
+		this.cleanupSwimlaneTouchDrag();
 
-		if (this.touchDragClone) {
-			this.touchDragClone.remove();
-			this.touchDragClone = null;
+		this.draggedColumn = null;
+		this.draggedColumnKey = null;
+		this.draggedSwimlane = null;
+		for (const cls of DRAG_STATE_CLASSES) {
+			for (const el of this.host.containerEl.querySelectorAll(`.${cls}`)) el.classList.remove(cls);
 		}
-		this.touchDragCard = null;
-		this.draggedCardPath = null;
-		this.draggedFromColumn = null;
-
-		if (this.touchDragSwimlaneClone) {
-			this.touchDragSwimlaneClone.remove();
-			this.touchDragSwimlaneClone = null;
-		}
-		this.touchDragSwimlane = null;
-		this.draggedSwimlaneKey = null;
 	}
 
 	setupColumnDragHandlers(grabHandle: HTMLElement, column: HTMLElement, groupKey: string): void {
@@ -648,28 +647,29 @@ export class DragController {
 
 		card.addEventListener("touchcancel", () => {
 			this.cancelTouchHold();
-			if (this.touchDragCard) {
-				const doc = this.host.containerEl.ownerDocument;
-				// Remove context menu blocker
-				doc.removeEventListener("contextmenu", this.boundContextMenuBlocker, true);
-				// Clean up drag state on cancel
-				if (this.touchDragClone) {
-					this.touchDragClone.remove();
-					this.touchDragClone = null;
-				}
-				if (this.touchDragCard) {
-					// Remove all drag-related classes
-					this.touchDragCard.classList.remove("planner-kanban-card--dragging");
-					this.touchDragCard.classList.remove("planner-kanban-card--hold-ready");
-					this.touchDragCard.classList.remove("planner-kanban-card--touch-active");
-					this.touchDragCard = null;
-				}
-				this.draggedCardPath = null;
-				this.draggedFromColumn = null;
-				this.lastTouchX = 0;
-				this.lastTouchY = 0;
-				this.stopAutoScroll();
-			}
+			if (this.touchDragCard) this.cleanupCardTouchDrag();
+		});
+	}
+
+	/** Releases a card touch drag without committing it. Shared by drop, touchcancel and unload. */
+	private cleanupCardTouchDrag(): void {
+		const doc = this.host.containerEl.ownerDocument;
+		this.stopAutoScroll();
+		doc.removeEventListener("contextmenu", this.boundContextMenuBlocker, true);
+		this.touchDragClone?.remove();
+		this.touchDragClone = null;
+		this.touchDragCard?.classList.remove(
+			"planner-kanban-card--dragging",
+			"planner-kanban-card--hold-ready",
+			"planner-kanban-card--touch-active",
+		);
+		this.touchDragCard = null;
+		this.draggedCardPath = null;
+		this.draggedFromColumn = null;
+		this.lastTouchX = 0;
+		this.lastTouchY = 0;
+		doc.querySelectorAll(".planner-kanban-cards--dragover").forEach((el) => {
+			el.classList.remove("planner-kanban-cards--dragover");
 		});
 	}
 
@@ -735,55 +735,22 @@ export class DragController {
 	}
 
 	private endTouchDrag(e: TouchEvent): void {
-		const doc = this.host.containerEl.ownerDocument;
-
-		this.stopAutoScroll();
-
-		// Remove context menu blocker
-		doc.removeEventListener("contextmenu", this.boundContextMenuBlocker, true);
-
 		// Find drop target BEFORE removing clone (iOS Safari needs this timing)
 		// The clone has pointer-events: none, so elementFromPoint sees through it
 		let dropTarget: { group: string; swimlane?: string } | null = null;
-		if (this.touchDragCard) {
-			const touch = e.changedTouches[0];
-			if (touch) {
-				// Try touchend coordinates first, fall back to last stored position from touchmove
-				// (iOS touchend coordinates can be unreliable)
-				dropTarget = this.findDropTarget(touch.clientX, touch.clientY);
-			}
-			if (!dropTarget && (this.lastTouchX !== 0 || this.lastTouchY !== 0)) {
-				dropTarget = this.findDropTarget(this.lastTouchX, this.lastTouchY);
-			}
+		const touch = e.changedTouches[0];
+		if (touch) {
+			// Try touchend coordinates first, fall back to last stored position from touchmove
+			// (iOS touchend coordinates can be unreliable)
+			dropTarget = this.findDropTarget(touch.clientX, touch.clientY);
+		}
+		if (!dropTarget && (this.lastTouchX !== 0 || this.lastTouchY !== 0)) {
+			dropTarget = this.findDropTarget(this.lastTouchX, this.lastTouchY);
 		}
 
-		if (this.touchDragClone) {
-			this.touchDragClone.remove();
-			this.touchDragClone = null;
-		}
-
-		if (this.touchDragCard) {
-			// Remove all drag-related classes
-			this.touchDragCard.classList.remove("planner-kanban-card--dragging");
-			this.touchDragCard.classList.remove("planner-kanban-card--hold-ready");
-			this.touchDragCard.classList.remove("planner-kanban-card--touch-active");
-
-			if (dropTarget && this.draggedCardPath) {
-				this.host.dropCard(this.draggedCardPath, dropTarget.group, dropTarget.swimlane);
-			}
-
-			this.touchDragCard = null;
-		}
-
-		this.draggedCardPath = null;
-		this.draggedFromColumn = null;
-		this.lastTouchX = 0;
-		this.lastTouchY = 0;
-
-		// Clear all dragover highlights
-		doc.querySelectorAll(".planner-kanban-cards--dragover").forEach((el) => {
-			el.classList.remove("planner-kanban-cards--dragover");
-		});
+		const path = this.draggedCardPath;
+		this.cleanupCardTouchDrag();
+		if (dropTarget && path) this.host.dropCard(path, dropTarget.group, dropTarget.swimlane);
 	}
 
 	private handleEdgeScroll(clientX: number, clientY: number): void {
