@@ -55,9 +55,9 @@ export function mountScheduleHover(
 		tip.remove();
 	}
 	function show(event: Event) {
-		const el = (event.target as Element).closest?.(
+		const el = (event.target as Element).closest?.<HTMLElement>(
 			".gantt-task-bar[data-task-id], [data-secondary-task-id], [data-schedule-id], .unimian-actual-move",
-		) as HTMLElement | null;
+		);
 		if (!el || el === active) return;
 		const id =
 			el.dataset.taskId ??

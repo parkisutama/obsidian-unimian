@@ -61,7 +61,7 @@ export class BoardRenderer {
 		if (swimlaneKeys.length === 0) return MIN_WIDTH;
 
 		// Measure longest text using an off-screen canvas
-		const canvas = document.createElement("canvas");
+		const canvas = createEl("canvas");
 		const ctx = canvas.getContext("2d");
 		if (!ctx) return MIN_WIDTH;
 
@@ -128,7 +128,7 @@ export class BoardRenderer {
 			: this.computeSwimlaneHorizontalWidth(swimlaneKeys);
 
 		// Create swimlane container
-		const swimlaneContainer = document.createElement("div");
+		const swimlaneContainer = createDiv();
 		swimlaneContainer.className = "planner-kanban-swimlanes";
 		swimlaneContainer.setCssProps({ "--swim-label-width": `${swimLabelWidth}px` });
 
@@ -143,20 +143,20 @@ export class BoardRenderer {
 		}
 
 		// Render column headers row first
-		const headerRow = document.createElement("div");
+		const headerRow = createDiv();
 		headerRow.className = "planner-kanban-header-row";
 		if (freezeColumns) {
 			headerRow.classList.add("planner-kanban-header-row--frozen");
 		}
 
 		for (const columnKey of columnKeys) {
-			const headerCell = document.createElement("div");
+			const headerCell = createDiv();
 			headerCell.className = "planner-kanban-swimlane-header-cell";
 			headerCell.setAttribute("data-group", columnKey);
 			headerCell.setCssProps({ "--column-width": `${columnWidth}px` });
 
 			// Grab handle for column reordering (CSS handles styles and hover states)
-			const grabHandle = document.createElement("span");
+			const grabHandle = createSpan();
 			grabHandle.className = "planner-kanban-column-grab";
 			setIcon(grabHandle, "grip-vertical");
 			grabHandle.setAttribute("draggable", "true");
@@ -165,21 +165,21 @@ export class BoardRenderer {
 
 			// Color dot for column (uses Unitie / valueStyles / hash)
 			{
-				const dotEl = document.createElement("span");
+				const dotEl = createSpan();
 				dotEl.className = "planner-kanban-column-dot";
 				dotEl.style.backgroundColor = this.columnColor(groupByField, columnKey);
 				headerCell.appendChild(dotEl);
 			}
 
 			// Title (CSS class handles flex: 1)
-			const titleSpan = document.createElement("span");
+			const titleSpan = createSpan();
 			titleSpan.className = "planner-kanban-column-title";
 			this.setColumnTitle(titleSpan, columnKey);
 			headerCell.appendChild(titleSpan);
 
 			// Count badge (CSS class handles all styles)
 			const count = columnCounts.get(columnKey) || 0;
-			const countBadge = document.createElement("span");
+			const countBadge = createSpan();
 			countBadge.className = "planner-kanban-column-count";
 			countBadge.textContent = String(count);
 			headerCell.appendChild(countBadge);
@@ -203,12 +203,12 @@ export class BoardRenderer {
 
 		// Render each swimlane row
 		for (const swimlaneKey of orderedSwimlaneKeys) {
-			const swimlaneRow = document.createElement("div");
+			const swimlaneRow = createDiv();
 			swimlaneRow.className = "planner-kanban-swimlane-row";
 			swimlaneRow.setAttribute("data-swimlane-row", swimlaneKey);
 
 			// Swimlane label with drag handle, icon, title, and count
-			const swimlaneLabel = document.createElement("div");
+			const swimlaneLabel = createDiv();
 			swimlaneLabel.setAttribute("data-swimlane", swimlaneKey);
 
 			if (isVerticalSwimHeader) {
@@ -226,7 +226,7 @@ export class BoardRenderer {
 			}
 
 			// Header row with grab handle, icon, and title
-			const labelHeader = document.createElement("div");
+			const labelHeader = createDiv();
 			if (isVerticalSwimHeader) {
 				labelHeader.className = "planner-kanban-label-header--vertical";
 			} else {
@@ -234,7 +234,7 @@ export class BoardRenderer {
 			}
 
 			// Grab handle for swimlane reordering (CSS handles styles and hover states)
-			const grabHandle = document.createElement("span");
+			const grabHandle = createSpan();
 			grabHandle.className = "planner-kanban-swimlane-grab";
 			setIcon(grabHandle, "grip-vertical");
 			grabHandle.setAttribute("draggable", "true");
@@ -243,14 +243,14 @@ export class BoardRenderer {
 
 			// Color dot for swimlane row (uses Unitie / valueStyles / hash)
 			{
-				const dotEl = document.createElement("span");
+				const dotEl = createSpan();
 				dotEl.className = "planner-kanban-column-dot";
 				dotEl.style.backgroundColor = this.host.getFieldValueColor(swimlaneBy, swimlaneKey, true);
 				labelHeader.appendChild(dotEl);
 			}
 
 			// Title (CSS class handles styles based on orientation)
-			const titleSpan = document.createElement("span");
+			const titleSpan = createSpan();
 			titleSpan.className = isVerticalSwimHeader
 				? "planner-kanban-swimlane-title--vertical"
 				: "planner-kanban-swimlane-title--horizontal";
@@ -261,7 +261,7 @@ export class BoardRenderer {
 
 			// Count badge (CSS class handles styles based on orientation)
 			const count = swimlaneCounts.get(swimlaneKey) || 0;
-			const countBadge = document.createElement("span");
+			const countBadge = createSpan();
 			countBadge.className = isVerticalSwimHeader
 				? "planner-kanban-swimlane-count planner-kanban-swimlane-count--vertical"
 				: "planner-kanban-swimlane-count planner-kanban-swimlane-count--horizontal";
@@ -280,7 +280,7 @@ export class BoardRenderer {
 
 				if (hideEmpty && entries.length === 0) {
 					// Add empty placeholder to maintain grid alignment
-					const placeholder = document.createElement("div");
+					const placeholder = createDiv();
 					placeholder.className = "planner-kanban-placeholder";
 					placeholder.setCssProps({ "--column-width": `${columnWidth}px` });
 					swimlaneRow.appendChild(placeholder);
@@ -305,7 +305,7 @@ export class BoardRenderer {
 		entries: EntrySnapshot[],
 		width: number,
 	): HTMLElement {
-		const cell = document.createElement("div");
+		const cell = createDiv();
 		cell.className = "planner-kanban-swimlane-cell";
 		cell.setCssProps({ "--column-width": `${width}px` });
 		cell.setAttribute("data-group", groupKey);
@@ -336,12 +336,12 @@ export class BoardRenderer {
 		const freezeColumns = freezeHeaders === "columns" || freezeHeaders === "both";
 
 		// Create a wrapper that holds both header row (if sticky) and columns
-		const wrapperContainer = document.createElement("div");
+		const wrapperContainer = createDiv();
 		wrapperContainer.className = "planner-kanban-wrapper";
 
 		// If freeze columns is enabled, create a sticky header row
 		if (freezeColumns) {
-			const headerRow = document.createElement("div");
+			const headerRow = createDiv();
 			headerRow.className =
 				"planner-kanban-header-row planner-kanban-header-row--frozen planner-kanban-header-row--plain";
 
@@ -351,13 +351,13 @@ export class BoardRenderer {
 				const entries = groups.get(columnKey) || [];
 				if (hideEmpty && entries.length === 0) continue;
 
-				const headerCell = document.createElement("div");
+				const headerCell = createDiv();
 				headerCell.className = "planner-kanban-column-header-cell";
 				headerCell.setAttribute("data-group", columnKey);
 				headerCell.setCssProps({ "--column-width": `${columnWidth}px` });
 
 				// Grab handle for column reordering
-				const grabHandle = document.createElement("span");
+				const grabHandle = createSpan();
 				grabHandle.className = "planner-kanban-column-grab";
 				setIcon(grabHandle, "grip-vertical");
 				grabHandle.setAttribute("draggable", "true");
@@ -366,20 +366,20 @@ export class BoardRenderer {
 
 				// Color dot for column (uses Unitie / valueStyles / hash)
 				{
-					const dotEl = document.createElement("span");
+					const dotEl = createSpan();
 					dotEl.className = "planner-kanban-column-dot";
 					dotEl.style.backgroundColor = this.columnColor(groupByField, columnKey);
 					headerCell.appendChild(dotEl);
 				}
 
 				// Title (CSS class handles flex: 1)
-				const titleSpan = document.createElement("span");
+				const titleSpan = createSpan();
 				titleSpan.className = "planner-kanban-column-title";
 				this.setColumnTitle(titleSpan, columnKey);
 				headerCell.appendChild(titleSpan);
 
 				// Count badge (CSS class handles all styles)
-				const countBadge = document.createElement("span");
+				const countBadge = createSpan();
 				countBadge.className = "planner-kanban-column-count";
 				countBadge.textContent = String(entries.length);
 				headerCell.appendChild(countBadge);
@@ -391,7 +391,7 @@ export class BoardRenderer {
 		}
 
 		// Create columns container (CSS class handles all styles)
-		const columnsContainer = document.createElement("div");
+		const columnsContainer = createDiv();
 		columnsContainer.className = "planner-kanban-columns-container";
 
 		for (const columnKey of columnKeys) {
@@ -414,7 +414,7 @@ export class BoardRenderer {
 		width: number,
 		skipHeader = false,
 	): HTMLElement {
-		const column = document.createElement("div");
+		const column = createDiv();
 		column.className = "planner-kanban-column";
 		// Dynamic width from user setting requires inline style
 		column.setCssProps({ "--column-width": `${width}px` });
@@ -427,7 +427,7 @@ export class BoardRenderer {
 		}
 
 		// Cards container - fills column, no internal scrolling so content expands column (CSS class handles styles)
-		const cardsContainer = document.createElement("div");
+		const cardsContainer = createDiv();
 		cardsContainer.className = "planner-kanban-cards";
 		cardsContainer.setAttribute("data-group", groupKey);
 
@@ -459,7 +459,7 @@ export class BoardRenderer {
 
 	private createColumnHeader(groupKey: string, count: number, column: HTMLElement): HTMLElement {
 		// CSS class handles all header styles
-		const header = document.createElement("div");
+		const header = createDiv();
 		header.className = "planner-kanban-column-header";
 
 		// Grab handle for column reordering (CSS class handles styles and hover states)

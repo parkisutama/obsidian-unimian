@@ -117,8 +117,8 @@ export function showOpenFileMenuWithItems(
 	event.stopPropagation();
 	event.stopImmediatePropagation();
 
-	const doc = event.view?.document ?? document;
-	const win = event.view ?? window;
+	const win = event.view ?? activeWindow;
+	const doc = win.document;
 	const position = {
 		x: event.clientX,
 		y: event.clientY,

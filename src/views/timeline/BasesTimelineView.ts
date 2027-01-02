@@ -11,6 +11,7 @@ import {
 import type UnimianPlugin from "../../main";
 import { createEntrySnapshotGroups } from "../../platform/bases/entrySnapshotAdapter";
 import { ViewConfigReader } from "../../platform/bases/ViewConfigReader";
+import { eventElement } from "../../platform/dom/ownerWindow";
 import { ViewRuntime } from "../../platform/dom/ViewRuntime";
 import { LegacyMutationGateway } from "../../platform/mutations/LegacyMutationGateway";
 import {
@@ -135,16 +136,11 @@ export class BasesTimelineView extends BasesView {
 	}
 
 	private pathFromEvent(event: Event): string | null {
-		const target =
-			event.target instanceof Element
-				? event.target.closest<HTMLElement>("[data-note-path]")
-				: null;
-		return target?.dataset.notePath ?? null;
+		return eventElement(event)?.closest<HTMLElement>("[data-note-path]")?.dataset.notePath ?? null;
 	}
 
 	private handleClick(event: Event): void {
-		const action =
-			event.target instanceof Element ? event.target.closest<HTMLElement>("[data-action]") : null;
+		const action = eventElement(event)?.closest<HTMLElement>("[data-action]");
 		if (action?.dataset.action === "today") {
 			this.renderer.scrollToToday();
 			return;
@@ -165,8 +161,8 @@ export class BasesTimelineView extends BasesView {
 	}
 
 	private handleControlChange(event: Event): void {
-		const select = event.target instanceof HTMLSelectElement ? event.target : null;
-		if (select?.dataset.action !== "zoom") return;
+		const select = eventElement(event);
+		if (!select?.instanceOf(HTMLSelectElement) || select.dataset.action !== "zoom") return;
 		this.renderer.setZoom(select.value as Parameters<TimelineRenderer["setZoom"]>[0]);
 	}
 
@@ -190,8 +186,8 @@ export class BasesTimelineView extends BasesView {
 	}
 
 	private showHover(event: Event): void {
-		if (!(event instanceof MouseEvent) || !(event.target instanceof HTMLElement)) return;
-		const targetEl = event.target.closest<HTMLElement>("[data-note-path]");
+		if (!(event instanceof MouseEvent)) return;
+		const targetEl = eventElement(event)?.closest<HTMLElement>("[data-note-path]");
 		const filePath = targetEl?.dataset.notePath;
 		if (!targetEl || !filePath) return;
 		triggerHoverPreview({

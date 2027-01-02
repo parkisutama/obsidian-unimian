@@ -143,7 +143,6 @@ export class UnimianSettingTab extends PluginSettingTab {
 				slider
 					.setLimits(6, 18, 1)
 					.setValue(this.plugin.settings.calendarDefaults.fontSize)
-					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.plugin.settings.calendarDefaults.fontSize = value;
 						await this.plugin.saveSettings();

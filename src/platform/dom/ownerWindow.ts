@@ -10,12 +10,18 @@
  * attach to the wrong window.
  */
 
-/** The `Document` that owns `node`, falling back to the global document for detached nodes. */
+/** The `Document` that owns `node`. Only a document has no owner, and then it is the answer itself. */
 export function ownerDocument(node: Node): Document {
-	return node.ownerDocument ?? document;
+	return node.ownerDocument ?? (node as Document);
 }
 
 /** The `Window` that owns `node`'s document, falling back to the global window. */
 export function ownerWindow(node: Node): Window {
 	return ownerDocument(node).defaultView ?? window;
+}
+
+/** The element an event started on, or `null` when it started on something else, such as a window. */
+export function eventElement(event: Event): HTMLElement | null {
+	const target = event.target as Partial<HTMLElement> | null;
+	return target?.instanceOf?.(Element) ? (target as HTMLElement) : null;
 }

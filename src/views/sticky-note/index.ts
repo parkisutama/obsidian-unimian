@@ -3,7 +3,7 @@
 
 import type { BasesViewRegistration, QueryController } from "obsidian";
 import type UnimianPlugin from "../../main";
-import { BASES_STICKY_NOTE_VIEW_ID, BasesStickyNoteView } from "./BasesStickyNoteView";
+import { BasesStickyNoteView } from "./BasesStickyNoteView";
 import { getStickyNoteViewOptions } from "./options";
 
 export { BASES_STICKY_NOTE_VIEW_ID, BasesStickyNoteView } from "./BasesStickyNoteView";

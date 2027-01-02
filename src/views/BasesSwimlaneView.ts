@@ -11,11 +11,9 @@ import {
 	type BasesViewRegistration,
 	Notice,
 	type QueryController,
-	setIcon,
 	TFolder,
 } from "obsidian";
 import type { EntrySnapshot } from "../core/entries/EntrySnapshot";
-import type { NormalizedValue } from "../core/entries/NormalizedValue";
 
 import {
 	resolveUnitieColor,
@@ -41,7 +39,6 @@ import {
 	triggerHoverPreview as dispatchHoverPreview,
 	openPath,
 } from "../platform/navigation/NavigationService";
-import { getContrastColor } from "../utils/colorUtils";
 import { showOpenFileMenu } from "../utils/openFile";
 import { BoardRenderer } from "./swimlane/boardRenderer";
 import { CardRenderer } from "./swimlane/cardRenderer";
@@ -63,7 +60,7 @@ import type {
 	FreezeHeaders,
 	SwimHeaderDisplay,
 } from "./swimlane/types";
-import { formatDate, getEntryValue, looksLikeDateString, valueToString } from "./swimlane/values";
+import { getEntryValue, valueToString } from "./swimlane/values";
 
 export const BASES_SWIMLANE_VIEW_ID = "unimian-swimlane";
 
@@ -605,13 +602,13 @@ export class BasesSwimlaneView extends BasesView {
 		const ESTIMATED_CARD_HEIGHT = 100; // px - used for placeholder sizing
 
 		// Create a wrapper to hold placeholders and cards (CSS class handles position)
-		const wrapper = document.createElement("div");
+		const wrapper = createDiv();
 		wrapper.className = "planner-kanban-virtual-wrapper";
 
 		// Create placeholder elements for all entries
 		const placeholders: HTMLElement[] = [];
 		entries.forEach((entry, index) => {
-			const placeholder = document.createElement("div");
+			const placeholder = createDiv();
 			placeholder.className = "planner-kanban-card-placeholder";
 			placeholder.setAttribute("data-index", String(index));
 			placeholder.setAttribute("data-path", entry.path);
