@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Parkis Utama
 
+import { vi } from "vitest";
+
 // Test double for the `obsidian` module (aliased in vitest.config.mts). The real package only
 // ships type declarations; its runtime is provided by the Obsidian app.
 
@@ -322,5 +324,5 @@ export class SuggestModal<T> extends Modal {
 }
 
 export const normalizePath = (path: string): string => path;
-export const parseYaml = (): Record<string, unknown> => ({});
+export const parseYaml = vi.fn((_yaml: string): unknown => ({}));
 export const stringifyYaml = (): string => "";

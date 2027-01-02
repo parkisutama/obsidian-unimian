@@ -30,6 +30,20 @@ export function valueText(value: NormalizedValue | undefined): string | null {
 			return text || null;
 		}
 		case "unsupported":
-			return value.raw == null ? null : String(value.raw);
+			return unsupportedText(value.raw);
+	}
+}
+
+/**
+ * Text of a raw value no normalized kind covers, such as a Bases duration. `null` when it cannot
+ * describe itself: one unreadable property must not stop a view from rendering.
+ */
+export function unsupportedText(raw: unknown): string | null {
+	if (raw == null) return null;
+	try {
+		const text = String(raw);
+		return text.startsWith("[object ") ? null : text;
+	} catch {
+		return null;
 	}
 }

@@ -10,7 +10,7 @@ import {
 	detectTemplateEngine,
 	PLAIN_TEMPLATE_NOTICE,
 } from "../src/services/templateEngine";
-import { TFile as FakeFile, notices } from "./fixtures/obsidian";
+import { TFile as FakeFile, notices, parseYaml } from "./fixtures/obsidian";
 
 vi.mock("../src/utils/openFile", () => ({ openFileInNewTab: vi.fn() }));
 
@@ -181,6 +181,19 @@ describe("NoteTemplateService", () => {
 		expect(f.files.get("Events/Event 2026-09-19 10.30.md")).toBe(TEMPLATE_TEXT);
 		expect(f.files.get("Events/Event 2026-09-19 10.30 2.md")).toBe(TEMPLATE_TEXT);
 		expect(notices).toEqual([PLAIN_TEMPLATE_NOTICE, PLAIN_TEMPLATE_NOTICE]);
+	});
+
+	it.each([
+		["list", ["a", "b"]],
+		["text", "a"],
+		["empty", null],
+	])("ignores template frontmatter that is %s instead of properties", async (_case, parsed) => {
+		const f = createApp();
+		f.files.set("Templates/Event.md", "---\n- a\n- b\n---\nBody");
+		parseYaml.mockReturnValueOnce(parsed);
+		const request = await new NoteTemplateService(f.app, settings).prepareNote(context);
+		expect(request).toMatchObject({ frontmatter: context.frontmatter, body: "Body" });
+		expect(Object.keys(request.frontmatter ?? {})).toEqual(["date_start"]);
 	});
 
 	it("applies Unimian's own tokens to the title format only", async () => {

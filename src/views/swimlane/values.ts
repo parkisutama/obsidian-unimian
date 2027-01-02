@@ -5,6 +5,7 @@
 
 import type { EntrySnapshot } from "../../core/entries/EntrySnapshot";
 import type { NormalizedValue } from "../../core/entries/NormalizedValue";
+import { unsupportedText } from "../../core/entries/valueText";
 
 /**
  * Convert any value to a string for grouping/display
@@ -69,7 +70,7 @@ export function normalizedValueToPlain(value: NormalizedValue | undefined): unkn
 				.map((item) => normalizedValueToPlain(item))
 				.filter((item) => item !== undefined);
 		case "unsupported":
-			return value.raw == null ? undefined : String(value.raw);
+			return unsupportedText(value.raw) ?? undefined;
 	}
 }
 
