@@ -3,172 +3,122 @@
 // Copyright (C) 2025 Sawyer Rensel
 // Modifications Copyright (C) 2026 Parkis Utama
 
-import { type App, PluginSettingTab, Setting } from "obsidian";
+import { type App, PluginSettingTab, type SettingDefinitionItem } from "obsidian";
 import type UnimianPlugin from "../main";
-import type { UnimianSettings } from "../types/settings";
 
-/**
- * Tab configuration
- */
-interface TabConfig {
-	id: string;
-	label: string;
-	render: (container: HTMLElement) => void;
+/** Reads the value at a dotted key path (e.g. `calendarDefaults.weekStartsOn`). */
+function getAtPath(root: unknown, path: string): unknown {
+	let cursor: unknown = root;
+	for (const segment of path.split(".")) {
+		if (cursor == null || typeof cursor !== "object") return undefined;
+		cursor = (cursor as Record<string, unknown>)[segment];
+	}
+	return cursor;
 }
 
+/** Writes a value at a dotted key path, creating intermediate objects as needed. */
+function setAtPath(root: Record<string, unknown>, path: string, value: unknown): void {
+	const segments = path.split(".");
+	let cursor = root;
+	for (let i = 0; i < segments.length; i++) {
+		const segment = segments[i];
+		if (segment === undefined) continue;
+		if (i === segments.length - 1) {
+			cursor[segment] = value;
+			return;
+		}
+		const next = cursor[segment];
+		if (next != null && typeof next === "object") {
+			cursor = next as Record<string, unknown>;
+		} else {
+			cursor[segment] = {};
+			cursor = cursor[segment] as Record<string, unknown>;
+		}
+	}
+}
+
+/**
+ * Obsidian settings tab. Rendered declaratively through `getSettingDefinitions()`
+ * (Obsidian 1.13+) so every setting is searchable and grouped into "General" and
+ * "Gantt" pages.
+ */
 export class UnimianSettingTab extends PluginSettingTab {
 	plugin: UnimianPlugin;
-	private activeTab = "general";
-	private tabContents: Map<string, HTMLElement> = new Map();
-	private tabButtons: Map<string, HTMLElement> = new Map();
 
 	constructor(app: App, plugin: UnimianPlugin) {
 		super(app, plugin);
 		this.plugin = plugin;
 	}
 
-	private getTabs(): TabConfig[] {
+	getSettingDefinitions(): SettingDefinitionItem[] {
 		return [
-			{ id: "general", label: "General", render: (c) => this.renderGeneralTab(c) },
-			{ id: "gantt", label: "Gantt", render: (c) => this.renderGanttTab(c) },
+			{
+				type: "page",
+				name: "General",
+				items: [
+					{ name: "Clicking a card" },
+					{
+						name: "Open notes in a quick preview",
+						desc:
+							"Clicking a card or item opens the note for editing in a popup (with a read-only " +
+							"preview as a fallback), plus its backlinks, instead of a workspace pane. Ctrl/Cmd-click " +
+							"(or any other pane-opening modifier) always opens the file directly, popup or not.",
+						control: { type: "toggle", key: "openNotesInPreview" },
+					},
+					{ name: "Calendar view defaults" },
+					{
+						name: "Week starts on",
+						desc: "First day of the week in the calendar",
+						control: {
+							type: "dropdown",
+							key: "calendarDefaults.weekStartsOn",
+							options: {
+								monday: "Monday",
+								tuesday: "Tuesday",
+								wednesday: "Wednesday",
+								thursday: "Thursday",
+								friday: "Friday",
+								saturday: "Saturday",
+								sunday: "Sunday",
+							},
+						},
+					},
+					{
+						name: "Font size",
+						desc: "Font size for calendar events",
+						control: {
+							type: "slider",
+							key: "calendarDefaults.fontSize",
+							min: 6,
+							max: 18,
+							step: 1,
+							displayFormat: (value) => `${value}px`,
+						},
+					},
+				],
+			},
+			{
+				type: "page",
+				name: "Gantt",
+				items: [
+					{
+						name: "Color configuration",
+						desc:
+							"Bar colors for the Gantt view follow the same value styles as other views. " +
+							'Configure per-value colors in your data.json under "valueStyles", or install ' +
+							"Unitie to configure property colors in your dictionary.",
+					},
+				],
+			},
 		];
 	}
 
-	display(): void {
-		const { containerEl } = this;
-		containerEl.empty();
-		this.tabContents.clear();
-		this.tabButtons.clear();
-
-		const tabs = this.getTabs();
-
-		// Create tab navigation
-		const tabNav = containerEl.createDiv({ cls: "planner-settings-tabs" });
-		for (const tab of tabs) {
-			const btn = tabNav.createEl("button", {
-				text: tab.label,
-				cls: "planner-settings-tab",
-			});
-			if (tab.id === this.activeTab) {
-				btn.addClass("is-active");
-			}
-			btn.addEventListener("click", () => this.switchTab(tab.id));
-			this.tabButtons.set(tab.id, btn);
-		}
-
-		// Create tab content containers
-		const tabContentsEl = containerEl.createDiv({ cls: "planner-settings-tab-contents" });
-		for (const tab of tabs) {
-			const content = tabContentsEl.createDiv({ cls: "planner-settings-tab-content" });
-			if (tab.id === this.activeTab) {
-				content.addClass("is-active");
-				tab.render(content);
-			}
-			this.tabContents.set(tab.id, content);
-		}
+	getControlValue(key: string): unknown {
+		return getAtPath(this.plugin.settings, key);
 	}
 
-	private switchTab(tabId: string): void {
-		if (tabId === this.activeTab) return;
-
-		const tabs = this.getTabs();
-
-		// Update button states
-		for (const [id, btn] of this.tabButtons) {
-			btn.toggleClass("is-active", id === tabId);
-		}
-
-		// Update content visibility
-		for (const [id, content] of this.tabContents) {
-			const isActive = id === tabId;
-			content.toggleClass("is-active", isActive);
-
-			// Lazy render: only render content on first access
-			if (isActive && content.children.length === 0) {
-				const tab = tabs.find((t) => t.id === id);
-				if (tab) {
-					tab.render(content);
-				}
-			}
-		}
-
-		this.activeTab = tabId;
-	}
-
-	private renderGeneralTab(containerEl: HTMLElement): void {
-		new Setting(containerEl).setName("Clicking a card").setHeading();
-
-		new Setting(containerEl)
-			.setName("Open notes in a quick preview")
-			.setDesc(
-				"Clicking a card or item opens the note for editing in a popup (with a read-only " +
-					"preview as a fallback), plus its backlinks, instead of a workspace pane. Ctrl/Cmd-click " +
-					"(or any other pane-opening modifier) always opens the file directly, popup or not.",
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.openNotesInPreview).onChange(async (value) => {
-					this.plugin.settings.openNotesInPreview = value;
-					await this.plugin.saveSettings();
-				}),
-			);
-
-		new Setting(containerEl).setName("Calendar view defaults").setHeading();
-
-		new Setting(containerEl)
-			.setName("Week starts on")
-			.setDesc("First day of the week in the calendar")
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption("monday", "Monday")
-					.addOption("tuesday", "Tuesday")
-					.addOption("wednesday", "Wednesday")
-					.addOption("thursday", "Thursday")
-					.addOption("friday", "Friday")
-					.addOption("saturday", "Saturday")
-					.addOption("sunday", "Sunday")
-					.setValue(this.plugin.settings.calendarDefaults.weekStartsOn)
-					.onChange(async (value) => {
-						this.plugin.settings.calendarDefaults.weekStartsOn =
-							value as UnimianSettings["calendarDefaults"]["weekStartsOn"];
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName("Font size")
-			.setDesc(
-				`Font size for calendar events (${this.plugin.settings.calendarDefaults.fontSize}px)`,
-			)
-			.addSlider((slider) =>
-				slider
-					.setLimits(6, 18, 1)
-					.setValue(this.plugin.settings.calendarDefaults.fontSize)
-					.onChange(async (value) => {
-						this.plugin.settings.calendarDefaults.fontSize = value;
-						await this.plugin.saveSettings();
-						this.refreshCurrentTab();
-					}),
-			);
-	}
-
-	private renderGanttTab(containerEl: HTMLElement): void {
-		new Setting(containerEl).setName("Color configuration").setHeading();
-		new Setting(containerEl).setDesc(
-			"Bar colors for the Gantt view follow the same value styles as other views. " +
-				'Configure per-value colors in your data.json under "valueStyles", or install ' +
-				"Unitie to configure property colors in your dictionary.",
-		);
-	}
-
-	private refreshCurrentTab(): void {
-		const content = this.tabContents.get(this.activeTab);
-		if (content) {
-			content.empty();
-			const tabs = this.getTabs();
-			const tab = tabs.find((t) => t.id === this.activeTab);
-			if (tab) {
-				tab.render(content);
-			}
-		}
+	async setControlValue(key: string, value: unknown): Promise<void> {
+		setAtPath(this.plugin.settings as unknown as Record<string, unknown>, key, value);
+		await this.plugin.saveSettings();
 	}
 }
