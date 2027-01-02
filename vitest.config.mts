@@ -33,10 +33,10 @@ export default defineConfig({
 			reporter: ["text-summary", "lcov"],
 			// Floor from the 2027-01-02 V8 run. Raise as coverage grows.
 			thresholds: {
-				statements: 79,
-				branches: 75,
-				functions: 81,
-				lines: 81,
+				statements: 85,
+				branches: 78,
+				functions: 84,
+				lines: 87,
 			},
 		},
 	},
