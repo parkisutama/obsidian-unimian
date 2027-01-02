@@ -51,7 +51,7 @@ export function layoutMasonrySection(
 		(el): el is HTMLElement => el instanceof HTMLElement,
 	);
 	if (cards.length === 0) {
-		section.style.height = "0px";
+		section.style.removeProperty("height");
 		return;
 	}
 
@@ -67,7 +67,7 @@ export function layoutMasonrySection(
 	// width can be written for all cards, then every height read once, before any position is
 	// decided or written.
 	for (const card of cards) {
-		card.style.position = "absolute";
+		card.classList.add("unimian-masonry-item");
 		card.style.width = `${colWidth}px`;
 	}
 
@@ -97,6 +97,5 @@ export function layoutMasonrySection(
 		card.style.top = `${top}px`;
 	}
 
-	section.style.position = "relative";
 	section.style.height = `${Math.max(...columnHeights) - gap}px`;
 }

@@ -3,7 +3,7 @@
 Status: Approved in principle by the maintainer · 2026-12-26. Implementation follows the roadmap.
 Extends the [Gantt contract](gantt.md) §3.5 and follows [schedule health](gantt-schedule-health.md).
 Source decisions: [dependency plan](../../tasks/gantt/dependency-task-logic.md).
-Plan: [package 2](../../tasks/gantt/packages/package-2-dependency-analysis.md).
+Plan: [package 2](gantt-dependency-analysis/plan.md).
 
 ## 1. Intent
 

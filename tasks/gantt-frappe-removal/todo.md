@@ -1,6 +1,6 @@
 # Tasks: Remove Frappe Gantt
 
-Plan: [plan.md](plan.md)
+Plan: [../../docs/specs/gantt-frappe-removal/plan.md](../../docs/specs/gantt-frappe-removal/plan.md)
 Specification: [../../docs/specs/gantt-frappe-removal.md](../../docs/specs/gantt-frappe-removal.md)
 
 ## Phase 1: Rename and unregister

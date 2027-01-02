@@ -31,13 +31,12 @@ export default defineConfig({
 			provider: "v8",
 			include: ["src/**/*.ts", "scripts/**/*.mjs"],
 			reporter: ["text-summary", "lcov"],
-			// Ratchet: the floor sits just below current coverage (the Gantt view has no tests yet).
-			// Raise it as coverage grows; CI fails if coverage drops below it.
+			// Floor from the 2027-01-02 V8 run. Raise as coverage grows.
 			thresholds: {
-				statements: 22,
-				branches: 18,
-				functions: 26,
-				lines: 23,
+				statements: 79,
+				branches: 75,
+				functions: 81,
+				lines: 81,
 			},
 		},
 	},

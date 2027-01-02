@@ -1,6 +1,6 @@
 # Tasks: Sticky Note
 
-Plan: [plan.md](plan.md)
+Plan: [../../docs/specs/sticky-note/plan.md](../../docs/specs/sticky-note/plan.md)
 Specification: [../../docs/specs/sticky-note.md](../../docs/specs/sticky-note.md)
 
 ## Phase 0: Spike

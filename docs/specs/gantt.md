@@ -13,7 +13,7 @@ the local rebrand preparation.
 Baseline branch: `dev`
 Prepared: 2026-09-19
 Roadmap: [../../ROADMAP.md](../../ROADMAP.md)
-Plan: [../../tasks/gantt/plan.md](../../tasks/gantt/plan.md)
+Plan: [gantt/plan.md](gantt/plan.md)
 Tasks: [../../tasks/gantt/todo.md](../../tasks/gantt/todo.md)
 Related: [gantt-frappe.md](gantt-frappe.md) (Frappe Gantt workstream, frozen by this spec — see §9)
 Decision record: [../architecture/view-write-access.md](../architecture/view-write-access.md)

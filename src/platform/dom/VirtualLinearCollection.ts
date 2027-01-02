@@ -53,7 +53,6 @@ export class VirtualLinearCollection<T extends VirtualLinearItem> {
 			throw new Error("rowHeight must be positive.");
 		this.contentEl = viewportEl.ownerDocument.createElement("div");
 		this.contentEl.className = "unimian-virtual-linear-content";
-		this.contentEl.style.position = "relative";
 		viewportEl.appendChild(this.contentEl);
 		viewportEl.addEventListener("scroll", this.onScroll, { passive: true });
 	}
@@ -102,9 +101,6 @@ export class VirtualLinearCollection<T extends VirtualLinearItem> {
 			if (!row) {
 				const handle = this.options.renderRow(item, index);
 				handle.element.dataset.path = item.path;
-				handle.element.style.position = "absolute";
-				handle.element.style.left = "0";
-				handle.element.style.right = "0";
 				handle.element.style.height = `${this.options.rowHeight}px`;
 				this.contentEl.appendChild(handle.element);
 				row = { item, handle };

@@ -4,9 +4,9 @@ Status: Approved in principle by the maintainer · 2026-12-26. Implementation ru
 
 | Package | Specification | Plan |
 | --- | --- | --- |
-| 1. Schedule health | [Approved design](../../../docs/specs/gantt-schedule-health.md) | [Plan](package-1-schedule-health.md) |
-| 2. Dependency analysis | [Approved design](../../../docs/specs/gantt-dependency-analysis.md) | [Plan](package-2-dependency-analysis.md) |
-| 3. Controlled changes | [Approved design](../../../docs/specs/gantt-controlled-changes.md) | [Plan](package-3-controlled-changes.md) |
+| 1. Schedule health | [Approved design](../../../docs/specs/gantt-schedule-health.md) | [Plan](../../../docs/specs/gantt-schedule-health/plan.md) |
+| 2. Dependency analysis | [Approved design](../../../docs/specs/gantt-dependency-analysis.md) | [Plan](../../../docs/specs/gantt-dependency-analysis/plan.md) |
+| 3. Controlled changes | [Approved design](../../../docs/specs/gantt-controlled-changes.md) | [Plan](../../../docs/specs/gantt-controlled-changes/plan.md) |
 
 ## Shared contract
 

@@ -1,6 +1,6 @@
 # Tasks: General note-template creation
 
-Plan: [plan.md](plan.md)
+Plan: [../../docs/specs/note-template/plan.md](../../docs/specs/note-template/plan.md)
 Specification: [../../docs/specs/note-template.md](../../docs/specs/note-template.md)
 Sequencing: the Performance dependency was waived by the maintainer on 2026-09-21.
 

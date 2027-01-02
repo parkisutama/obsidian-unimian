@@ -1,6 +1,6 @@
 # Tasks: Cross-view performance verification
 
-Plan: [plan.md](plan.md)
+Plan: [../../docs/specs/performance/plan.md](../../docs/specs/performance/plan.md)
 Specification: [../../docs/specs/performance.md](../../docs/specs/performance.md)
 Sequencing: does not start until Swimlane, Calendar, Gantt, and Timeline's workstreams are Done
 (see `../../ROADMAP.md`).
