@@ -152,7 +152,9 @@ export class BasesStickyNoteView extends BasesView {
 	private placeholderObserver: IntersectionObserver | null = null;
 	private readonly pendingPromotions = new Set<string>();
 	private promoteFrame: number | null = null;
-	private isFlushingPromotions = false;
+	/** Renders and promotions await per card, so they run one at a time to never build a card twice. */
+	private cardWork: Promise<void> = Promise.resolve();
+	private renderQueued = false;
 	/**
 	 * STICKY-011: Bases calls `onDataUpdated()` far more often than the query's actual result
 	 * changes (confirmed via console logging during native testing, 2026-09-22 — repeated calls
@@ -217,7 +219,23 @@ export class BasesStickyNoteView extends BasesView {
 			computeRenderSignature(this.buildRenderSignatureInput()),
 		);
 		if (decision === "skip") return;
-		void this.render();
+		this.queueRender();
+	}
+
+	private enqueue(work: () => Promise<void>): void {
+		this.cardWork = this.cardWork
+			.then(() => (this.runtime.isDisposed ? undefined : work()))
+			.catch((error: unknown) => console.error("Unimian: Sticky Note could not render:", error));
+	}
+
+	/** Updates that arrive while work is running share one follow-up render of the latest data. */
+	private queueRender(): void {
+		if (this.renderQueued) return;
+		this.renderQueued = true;
+		this.enqueue(() => {
+			this.renderQueued = false;
+			return this.render();
+		});
 	}
 
 	/** Only the primitives that affect this view's rendered output (spec docs/specs/sticky-note.md §5.4). */
@@ -338,7 +356,7 @@ export class BasesStickyNoteView extends BasesView {
 				file.path,
 			);
 			void this.plugin.saveSettings();
-			void this.render();
+			this.queueRender();
 		});
 
 		const coverRaw = propertyText(entry, options.coverProperty);
@@ -461,7 +479,7 @@ export class BasesStickyNoteView extends BasesView {
 		if (this.promoteFrame !== null) return;
 		this.promoteFrame = this.runtime.requestAnimationFrame(() => {
 			this.promoteFrame = null;
-			void this.flushPromotions();
+			this.enqueue(() => this.flushPromotions());
 		});
 	}
 
@@ -469,18 +487,11 @@ export class BasesStickyNoteView extends BasesView {
 	 * Builds a real card for up to `MAX_PROMOTIONS_PER_FLUSH` queued paths, then — if more are
 	 * still queued, whether left over from this batch or added while it ran — schedules another
 	 * flush for the next frame instead of looping until the whole queue drains in one go.
-	 * `isFlushingPromotions` additionally rules out two flushes running at once: `flushPromotions`
-	 * is async and awaits per card, so a burst of intersections arriving mid-flush would
-	 * otherwise schedule a second, overlapping call.
+	 * Runs through `enqueue`, so it never overlaps a render or another flush.
 	 */
 	private async flushPromotions(): Promise<void> {
-		if (this.isFlushingPromotions) {
-			this.scheduleFlush();
-			return;
-		}
 		if (this.pendingPromotions.size === 0) return;
 
-		this.isFlushingPromotions = true;
 		try {
 			const batch = [...this.pendingPromotions].slice(0, MAX_PROMOTIONS_PER_FLUSH);
 			for (const path of batch) this.pendingPromotions.delete(path);
@@ -496,6 +507,11 @@ export class BasesStickyNoteView extends BasesView {
 				if (!entry) continue; // Stale — a re-render already dropped this entry.
 				existing?.el.remove();
 				const rebuilt = await this.renderCard(entry, options, basePath, this.othersGridEl);
+				if (this.runtime.isDisposed) {
+					rebuilt.component?.unload();
+					rebuilt.el.remove();
+					return;
+				}
 				this.cardsByPath.set(path, rebuilt);
 				newlyObserved.push(rebuilt.el);
 			}
@@ -520,8 +536,7 @@ export class BasesStickyNoteView extends BasesView {
 				this.scheduleRelayout();
 			}
 		} finally {
-			this.isFlushingPromotions = false;
-			if (this.pendingPromotions.size > 0) this.scheduleFlush();
+			if (this.pendingPromotions.size > 0 && !this.runtime.isDisposed) this.scheduleFlush();
 		}
 	}
 
@@ -531,6 +546,7 @@ export class BasesStickyNoteView extends BasesView {
 		this.currentCardWidth = options.cardWidth;
 		const basePath = findOwningBaseFile(this.plugin.app, this.containerEl)?.path ?? "";
 
+		this.othersGridEl.querySelector(".unimian-sticky-note-empty")?.remove();
 		if (this.safetyNetTimer !== null) this.runtime.win.clearTimeout(this.safetyNetTimer);
 		for (const gridEl of [this.pinnedGridEl, this.othersGridEl]) {
 			gridEl.style.setProperty("--unimian-sticky-note-max-height", `${options.cardMaxHeight}px`);
@@ -648,6 +664,11 @@ export class BasesStickyNoteView extends BasesView {
 
 				if (wantFull) {
 					const rebuilt = await this.renderCard(entry, options, basePath, gridEl);
+					if (this.runtime.isDisposed) {
+						rebuilt.component?.unload();
+						rebuilt.el.remove();
+						return;
+					}
 					this.cardsByPath.set(path, rebuilt);
 					newlyObserved.push(rebuilt.el);
 				} else {
