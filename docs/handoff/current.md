@@ -1,5 +1,41 @@
 # Current handoff
 
+## 2027-01-02 — D2 settings redesign and T11 security evidence
+
+Ubuntu, Node 24.24.0, pnpm 12.10.1. Three local commits on `main`, stacked on the `0.1.2`
+release (`59f5074`). They are not part of any release yet, and no independent reviewer has
+checked them.
+
+### Settings redesign (declarative)
+
+- `UnimianSettingTab` implements `getSettingDefinitions()` (Obsidian 1.13+) and drops the
+  imperative `display()` two-tab nav, so every setting is searchable. Values read/write through
+  `getControlValue`/`setControlValue` over dotted keys; nested settings persist exactly as before.
+- Removes the `settings-tab/prefer-setting-definitions` warning and the now-unused tab-nav CSS.
+- Adds `tests/settings-tab.test.ts` (4 cases). `pnpm run check` passes: 1,279 tests across 84 files,
+  typecheck, Biome, ESLint (zero Obsidian warnings), rumdl; production build succeeds.
+
+### Security validation (T11a–c)
+
+- Adds `docs/audit/2027-01-02-security-validation.md` and checks `tasks/todo.md` T11a–c.
+- T11a: the pinned chart fork ships no HTML sink; task names reach the DOM as Preact text or a
+  controlled input. Native Markdown/URL behavior stays a host-only check.
+- T11b: path and property-key guards are unchanged and regression-tested; active-editor targeting
+  and external covers need a disposable-vault check; the cover policy remains a product decision.
+- T11c: release `build` enforces tag/SHA identity, `main` requires `Verify`, `Test (Windows)`,
+  `Commit messages`, no review requirement, no ruleset. Live: Release PR #46 is blocked for lack of
+  CI on the release-please branch (the documented default-token behavior).
+
+### Open
+
+- Native acceptance of the declarative settings UI (both pages, search, the toggle/dropdown/slider,
+  persistence) has not run.
+- Maintainer still owns plan task 9 (A1–A7) and Release PR #46.
+- The remote-cover policy and the cross-plugin D2 design decision in Univeritas stay with the
+  maintainer.
+
+Next owner: maintainer for review and native acceptance.
+
 ## 2027-01-02 — Q3a remediation on `main`
 
 Ubuntu, Node 24.24.0, pnpm 12.10.1. The tested code is `66ed050`.
